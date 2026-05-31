@@ -4,6 +4,7 @@ import SidebarNav from './SidebarNav.vue'
 import DockNav from './DockNav.vue'
 import TopBar from './TopBar.vue'
 import ComposeModal from '@/components/email/ComposeModal.vue'
+import CommandPalette from './CommandPalette.vue'
 import { useUiStore } from '@/stores/ui'
 
 const ui = useUiStore()
@@ -44,6 +45,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
     </div>
     <DockNav />
     <ComposeModal />
+    <CommandPalette />
   </div>
 </template>
 

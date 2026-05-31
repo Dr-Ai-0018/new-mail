@@ -1,0 +1,312 @@
+<script setup lang="ts">
+import { ref, computed, watch, nextTick } from 'vue'
+import { useRouter } from 'vue-router'
+import { useUiStore } from '@/stores/ui'
+import { useEmailStore } from '@/stores/email'
+import * as emailApi from '@/api/emails'
+import type { EmailSummary } from '@/types'
+
+const ui = useUiStore()
+const emailStore = useEmailStore()
+const router = useRouter()
+
+const inputRef = ref<HTMLInputElement | null>(null)
+const query = ref('')
+const focusedIndex = ref(0)
+const searchResults = ref<EmailSummary[]>([])
+const searching = ref(false)
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+
+interface CmdItem {
+  id: string
+  icon: string
+  label: string
+  shortcut?: string
+  group: string
+  action: () => void
+}
+
+const staticItems = computed<CmdItem[]>(() => {
+  const items: CmdItem[] = []
+
+  items.push(
+    { id: 'nav-inbox', icon: 'inbox', label: 'Go to Inbox', shortcut: 'G I', group: 'Navigation', action: () => navigateTo('inbox') },
+    { id: 'nav-sent', icon: 'send', label: 'Go to Sent', shortcut: 'G S', group: 'Navigation', action: () => navigateTo('sent') },
+    { id: 'nav-drafts', icon: 'edit', label: 'Go to Drafts', group: 'Navigation', action: () => navigateTo('drafts') },
+    { id: 'nav-trash', icon: 'trash', label: 'Go to Trash', group: 'Navigation', action: () => navigateTo('trash') },
+    { id: 'act-compose', icon: 'plus', label: 'Compose new email', shortcut: 'C', group: 'Actions', action: () => { close(); ui.toggleCompose() } },
+    { id: 'act-theme', icon: 'moon', label: 'Toggle theme', shortcut: '⌘D', group: 'Actions', action: () => { ui.toggleTheme(); close() } },
+    { id: 'act-nav', icon: 'grid', label: 'Switch nav mode', shortcut: '⌘N', group: 'Actions', action: () => { ui.toggleNavMode(); close() } },
+  )
+  return items
+})
+
+const filteredItems = computed(() => {
+  if (!query.value.trim()) return staticItems.value
+  const q = query.value.toLowerCase()
+  return staticItems.value.filter((item) =>
+    item.label.toLowerCase().includes(q),
+  )
+})
+
+const allItems = computed(() => {
+  const cmds = filteredItems.value
+  const emails = searchResults.value.map((e): CmdItem => ({
+    id: `email-${e.id}`,
+    icon: 'mail',
+    label: `${e.from?.[0]?.name || e.from?.[0]?.email || '?'}: ${e.subject || '(no subject)'}`,
+    group: 'Emails',
+    action: () => openEmail(e.id),
+  }))
+  return [...cmds, ...emails]
+})
+
+const groupedItems = computed(() => {
+  const groups: Record<string, CmdItem[]> = {}
+  for (const item of allItems.value) {
+    if (!groups[item.group]) groups[item.group] = []
+    groups[item.group]!.push(item)
+  }
+  return groups
+})
+
+watch(() => ui.commandPaletteOpen, (open) => {
+  if (open) {
+    query.value = ''
+    focusedIndex.value = 0
+    searchResults.value = []
+    nextTick(() => inputRef.value?.focus())
+  }
+})
+
+watch(query, (q) => {
+  focusedIndex.value = 0
+  if (searchTimer) clearTimeout(searchTimer)
+  if (q.trim().length >= 2) {
+    searching.value = true
+    searchTimer = setTimeout(() => doSearch(q.trim()), 300)
+  } else {
+    searchResults.value = []
+    searching.value = false
+  }
+})
+
+async function doSearch(q: string) {
+  try {
+    const result = await emailApi.searchEmails(q, 5)
+    searchResults.value = result.emails
+  } catch {
+    searchResults.value = []
+  } finally {
+    searching.value = false
+  }
+}
+
+function close() {
+  ui.commandPaletteOpen = false
+}
+
+function navigateTo(folder: string) {
+  close()
+  router.push(`/mail/${folder}`)
+}
+
+function openEmail(emailId: string) {
+  close()
+  emailStore.fetchEmailDetail(emailId)
+}
+
+function handleKeydown(e: KeyboardEvent) {
+  const total = allItems.value.length
+  if (!total) return
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    focusedIndex.value = (focusedIndex.value + 1) % total
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    focusedIndex.value = (focusedIndex.value - 1 + total) % total
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    allItems.value[focusedIndex.value]?.action()
+  }
+}
+
+const iconPaths: Record<string, string> = {
+  inbox: 'M22 12h-6l-2 3H10l-2-3H2 M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z',
+  send: 'M22 2L11 13 M22 2l-7 20-4-9-9-4 20-7z',
+  edit: 'M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7 M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z',
+  trash: 'M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
+  plus: 'M12 5v14 M5 12h14',
+  moon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z',
+  grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  mail: 'M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z M22 6l-10 7L2 6',
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <Transition name="cmd-overlay">
+      <div v-if="ui.commandPaletteOpen" class="cmd-ov" @click.self="close">
+        <Transition name="cmd-box" appear>
+          <div class="cmd-box" @keydown="handleKeydown">
+            <div class="cmd-in">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                ref="inputRef"
+                v-model="query"
+                placeholder="Search emails, jump to folder..."
+              />
+              <span v-if="searching" class="cmd-spinner" />
+            </div>
+            <div class="cmd-ls">
+              <template v-for="(items, group) in groupedItems" :key="group">
+                <div class="cmd-g">{{ group }}</div>
+                <div
+                  v-for="(item, i) in items"
+                  :key="item.id"
+                  class="cmd-r"
+                  :class="{ focused: allItems.indexOf(item) === focusedIndex }"
+                  @click="item.action()"
+                  @mouseenter="focusedIndex = allItems.indexOf(item)"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path :d="iconPaths[item.icon] || iconPaths['mail']" />
+                  </svg>
+                  <span>{{ item.label }}</span>
+                  <kbd v-if="item.shortcut">{{ item.shortcut }}</kbd>
+                </div>
+              </template>
+              <div v-if="allItems.length === 0" class="cmd-empty">No results</div>
+            </div>
+          </div>
+        </Transition>
+      </div>
+    </Transition>
+  </Teleport>
+</template>
+
+<style scoped>
+.cmd-ov {
+  position: fixed;
+  inset: 0;
+  background: var(--c-overlay);
+  backdrop-filter: blur(6px);
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+}
+
+.cmd-overlay-enter-active { transition: opacity 0.15s var(--ease); }
+.cmd-overlay-leave-active { transition: opacity 0.1s var(--ease); }
+.cmd-overlay-enter-from, .cmd-overlay-leave-to { opacity: 0; }
+
+.cmd-box-enter-active { animation: cmdIn 0.14s var(--ease); }
+.cmd-box-leave-active { animation: cmdIn 0.1s var(--ease) reverse; }
+@keyframes cmdIn { from { opacity: 0; transform: scale(0.97) translateY(-5px); } }
+
+.cmd-box {
+  width: 480px;
+  background: var(--c-bg2);
+  border: 1px solid var(--c-border2);
+  border-radius: 14px;
+  box-shadow: var(--c-float-shadow);
+  overflow: hidden;
+}
+
+.cmd-in {
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--c-border);
+}
+.cmd-in svg {
+  color: var(--c-t4);
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.cmd-in input {
+  flex: 1;
+  height: 46px;
+  border: none;
+  background: none;
+  outline: none;
+  color: var(--c-t0);
+  font-size: 14.5px;
+  font-family: var(--font);
+  padding: 0 10px;
+}
+.cmd-in input::placeholder { color: var(--c-t4); }
+
+.cmd-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--c-border2);
+  border-top-color: var(--c-primary);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.cmd-ls {
+  padding: 5px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.cmd-g {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--c-t3);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  padding: 7px 9px 3px;
+}
+
+.cmd-r {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.06s;
+}
+.cmd-r:hover, .cmd-r.focused { background: var(--c-hover); }
+.cmd-r svg {
+  color: var(--c-t3);
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.cmd-r span {
+  font-size: 12.5px;
+  color: var(--c-t1);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmd-r kbd {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--c-t3);
+  background: var(--c-elevated);
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--c-border);
+  flex-shrink: 0;
+}
+
+.cmd-empty {
+  padding: 20px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--c-t4);
+}
+</style>

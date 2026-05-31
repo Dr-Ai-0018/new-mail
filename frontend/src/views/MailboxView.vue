@@ -234,4 +234,34 @@ watch(currentFolder, (folder) => {
 :global([data-nav='dock']) .reading-pane {
   padding-bottom: 70px;
 }
+
+/* Responsive: narrow screens */
+@media (max-width: 900px) {
+  .mailbox-view {
+    flex-direction: column;
+  }
+  .list-panel {
+    width: 100%;
+    min-width: unset;
+    max-height: 45vh;
+    border-right: none;
+    border-bottom: 1px solid var(--c-border);
+  }
+  .reading-pane {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .lp-head {
+    padding: 16px 14px 10px;
+  }
+  .lp-title {
+    font-size: 16px;
+  }
+  .lp-search kbd {
+    display: none;
+  }
+}
 </style>

@@ -49,6 +49,9 @@ export const useEmailStore = defineStore('email', () => {
     await fetchEmails()
   }
 
+  const hasMore = computed(() => emails.value.length < totalEmails.value)
+  const loadingMore = ref(false)
+
   async function fetchEmails(limit = 50, position = 0) {
     if (!currentMailboxId.value) return
     loadingEmails.value = true
@@ -64,6 +67,20 @@ export const useEmailStore = defineStore('email', () => {
       throw error
     } finally {
       loadingEmails.value = false
+    }
+  }
+
+  async function loadMoreEmails(limit = 50) {
+    if (!currentMailboxId.value || !hasMore.value || loadingMore.value) return
+    loadingMore.value = true
+    try {
+      const data = await emailApi.listEmails(currentMailboxId.value, limit, emails.value.length)
+      emails.value = [...emails.value, ...data.emails]
+      totalEmails.value = data.total
+    } catch {
+      // 加载更多失败不覆盖已有数据
+    } finally {
+      loadingMore.value = false
     }
   }
 
@@ -141,7 +158,10 @@ export const useEmailStore = defineStore('email', () => {
     mailboxByRole,
     fetchMailboxes,
     selectMailbox,
+    hasMore,
+    loadingMore,
     fetchEmails,
+    loadMoreEmails,
     fetchEmailDetail,
     markEmailRead,
     deleteSelectedEmail,

@@ -70,6 +70,16 @@ async function selectEmail(email: EmailSummary) {
       <div class="em-subj">{{ email.subject || '(no subject)' }}</div>
       <div class="em-preview">{{ email.preview }}</div>
     </div>
+
+    <div v-if="emailStore.hasMore && !emailStore.loadingEmails" class="load-more">
+      <button
+        class="load-more-btn"
+        :disabled="emailStore.loadingMore"
+        @click="emailStore.loadMoreEmails()"
+      >
+        {{ emailStore.loadingMore ? 'Loading...' : 'Load more' }}
+      </button>
+    </div>
   </div>
 </template>
 
@@ -201,5 +211,32 @@ async function selectEmail(email: EmailSummary) {
   text-align: center;
   color: var(--c-danger);
   font-size: 13px;
+}
+
+.load-more {
+  padding: 12px 14px;
+  display: flex;
+  justify-content: center;
+}
+.load-more-btn {
+  height: 28px;
+  padding: 0 16px;
+  border: 1px solid var(--c-border);
+  border-radius: 7px;
+  background: var(--c-bg2);
+  color: var(--c-t2);
+  font-size: 11.5px;
+  font-weight: 480;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: all 0.12s var(--ease);
+}
+.load-more-btn:hover {
+  border-color: var(--c-border2);
+  color: var(--c-t0);
+}
+.load-more-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 </style>
