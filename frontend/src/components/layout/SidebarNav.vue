@@ -1,0 +1,265 @@
+<script setup lang="ts">
+import { useEmailStore } from '@/stores/email'
+import { useUiStore } from '@/stores/ui'
+import {
+  MailOutline,
+  StarOutline,
+  SendOutline,
+  CreateOutline,
+  ArchiveOutline,
+  PeopleOutline,
+  CalendarOutline,
+  TrashOutline,
+  SettingsOutline,
+  AddOutline,
+} from '@vicons/ionicons5'
+
+const emailStore = useEmailStore()
+const ui = useUiStore()
+
+const navItems = [
+  { key: 'inbox', icon: MailOutline, label: 'Inbox', role: 'inbox' },
+  { key: 'starred', icon: StarOutline, label: 'Starred', role: undefined },
+  { key: 'sent', icon: SendOutline, label: 'Sent', role: 'sent' },
+  { key: 'drafts', icon: CreateOutline, label: 'Drafts', role: 'drafts' },
+  { key: 'archive', icon: ArchiveOutline, label: 'Archive', role: 'archive' },
+]
+
+const extraItems = [
+  { key: 'contacts', icon: PeopleOutline, label: 'Contacts' },
+  { key: 'calendar', icon: CalendarOutline, label: 'Calendar' },
+]
+
+const bottomItems = [
+  { key: 'trash', icon: TrashOutline, label: 'Trash', role: 'trash' },
+  { key: 'settings', icon: SettingsOutline, label: 'Settings' },
+]
+
+function handleNav(item: { key: string; role?: string }) {
+  if (item.role) {
+    const mb = emailStore.mailboxByRole(item.role)
+    if (mb) emailStore.selectMailbox(mb.id)
+  }
+}
+
+function isActive(item: { role?: string }) {
+  if (!item.role) return false
+  const mb = emailStore.mailboxByRole(item.role)
+  return mb?.id === emailStore.currentMailboxId
+}
+
+function getBadge(item: { role?: string }) {
+  if (item.role === 'inbox') return emailStore.inboxUnread || undefined
+  return undefined
+}
+</script>
+
+<template>
+  <div v-if="ui.navMode === 'sidebar'" class="sidebar">
+    <div class="sb-logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+        <polyline points="22,6 12,13 2,6"/>
+      </svg>
+    </div>
+
+    <div class="sb-compose" @click="ui.toggleCompose()">
+      <span class="sb-tip">Compose</span>
+      <AddOutline class="sb-icon" />
+    </div>
+
+    <div class="sb-sep" />
+
+    <div
+      v-for="item in navItems"
+      :key="item.key"
+      class="sb-item"
+      :class="{ active: isActive(item) }"
+      @click="handleNav(item)"
+    >
+      <span class="sb-tip">{{ item.label }}</span>
+      <span v-if="getBadge(item)" class="sb-badge">{{ getBadge(item) }}</span>
+      <component :is="item.icon" class="sb-icon" />
+    </div>
+
+    <div class="sb-sep" />
+
+    <div
+      v-for="item in extraItems"
+      :key="item.key"
+      class="sb-item"
+      @click="handleNav(item)"
+    >
+      <span class="sb-tip">{{ item.label }}</span>
+      <component :is="item.icon" class="sb-icon" />
+    </div>
+
+    <div class="sb-spacer" />
+    <div class="sb-sep" />
+
+    <div
+      v-for="item in bottomItems"
+      :key="item.key"
+      class="sb-item"
+      :class="{ active: isActive(item) }"
+      @click="handleNav(item)"
+    >
+      <span class="sb-tip">{{ item.label }}</span>
+      <component :is="item.icon" class="sb-icon" />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.sidebar {
+  width: var(--sidebar-w);
+  background: var(--c-sidebar-bg);
+  border-right: 1px solid var(--c-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 0;
+  gap: 1px;
+  flex-shrink: 0;
+  z-index: 10;
+}
+
+.sb-compose {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--c-gradient2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(91, 91, 214, 0.2);
+  transition: filter 0.12s, transform 0.15s var(--spring), box-shadow 0.2s;
+}
+.sb-compose:hover {
+  filter: brightness(1.1);
+  transform: scale(1.08);
+  box-shadow: 0 4px 14px rgba(91, 91, 214, 0.3);
+}
+.sb-compose:active {
+  transform: scale(0.95);
+}
+.sb-compose .sb-icon {
+  width: 18px;
+  height: 18px;
+  color: #fff;
+}
+
+.sb-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--c-gradient2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 8px rgba(91, 91, 214, 0.18);
+  transition: transform 0.2s var(--spring), box-shadow 0.2s;
+  cursor: pointer;
+}
+.sb-logo:hover {
+  transform: scale(1.08);
+  box-shadow: 0 4px 14px rgba(91, 91, 214, 0.25);
+}
+.sb-logo svg {
+  width: 16px;
+  height: 16px;
+  color: #fff;
+}
+
+.sb-item {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  color: var(--c-t3);
+  transition: background 0.12s var(--ease), color 0.12s var(--ease), transform 0.15s var(--spring);
+}
+.sb-item:hover {
+  background: var(--c-hover);
+  color: var(--c-t1);
+  transform: scale(1.06);
+}
+.sb-item:active {
+  transform: scale(0.95);
+}
+.sb-item.active {
+  background: var(--c-sidebar-active);
+  color: var(--c-primary-text);
+}
+.sb-item.active::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--sidebar-w) / -2 + 8px);
+  width: 3px;
+  height: 16px;
+  border-radius: 0 2px 2px 0;
+  background: var(--c-sidebar-indicator);
+}
+
+.sb-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.sb-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 15px;
+  height: 15px;
+  background: var(--c-danger);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  border-radius: 7px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: badgePop 0.4s var(--bounce);
+}
+
+.sb-tip {
+  position: absolute;
+  left: calc(100% + 8px);
+  padding: 4px 10px;
+  background: var(--c-t0);
+  color: var(--c-bg);
+  font-size: 11.5px;
+  font-weight: 500;
+  border-radius: 6px;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-3px);
+  transition: opacity 0.1s, transform 0.1s;
+  pointer-events: none;
+  z-index: 100;
+}
+.sb-item:hover .sb-tip {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.sb-spacer {
+  flex: 1;
+}
+.sb-sep {
+  width: 22px;
+  height: 1px;
+  background: var(--c-border);
+  margin: 5px 0;
+}
+</style>
