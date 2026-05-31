@@ -43,7 +43,7 @@ class JMAPClient:
             await self._ensure_session(client)
             payload = {
                 "using": using,
-                "methodCalls": method_calls,
+                "methodCalls": self._hydrate_account_id(method_calls),
             }
             try:
                 r = await client.post(self._api_url, json=payload)
@@ -61,6 +61,19 @@ class JMAPClient:
             data = r.json()
             self._raise_for_method_errors(data)
             return data
+
+    def _hydrate_account_id(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            hydrated = {}
+            for key, item in value.items():
+                if key == "accountId" and item is None:
+                    hydrated[key] = self._account_id
+                else:
+                    hydrated[key] = self._hydrate_account_id(item)
+            return hydrated
+        if isinstance(value, list):
+            return [self._hydrate_account_id(item) for item in value]
+        return value
 
     def _raise_for_method_errors(self, data: dict[str, Any]) -> None:
         for response in data.get("methodResponses", []):
@@ -115,6 +128,7 @@ class JMAPClient:
                     "accountId": self._account_id,
                     "filter": {"inMailbox": mailbox_id},
                     "sort": [{"property": "receivedAt", "isAscending": not sort_desc}],
+                    "calculateTotal": True,
                     "limit": limit,
                     "position": position,
                 }, "0"],
@@ -133,9 +147,11 @@ class JMAPClient:
         total = 0
         for resp in data.get("methodResponses", []):
             if resp[0] == "Email/query":
-                total = resp[1].get("total", 0)
+                total = resp[1].get("total") or len(resp[1].get("ids", []))
             elif resp[0] == "Email/get":
                 emails = resp[1].get("list", [])
+        if total == 0 and emails:
+            total = len(emails)
         return {"emails": emails, "total": total}
 
     async def get_email(self, email_id: str) -> dict | None:
@@ -148,6 +164,7 @@ class JMAPClient:
                 "properties": [
                     "id", "threadId", "subject", "from", "to", "cc", "bcc",
                     "replyTo", "receivedAt", "sentAt", "preview", "keywords",
+                    "messageId", "inReplyTo", "references",
                     "hasAttachment", "size", "bodyStructure", "bodyValues",
                     "textBody", "htmlBody", "attachments",
                 ],
@@ -170,6 +187,8 @@ class JMAPClient:
         bcc: list[dict] | None = None,
         text_body: str = "",
         html_body: str = "",
+        in_reply_to: list[str] | None = None,
+        references: list[str] | None = None,
     ) -> dict:
         """发送邮件"""
         # 先获取 Sent 文件夹 ID
@@ -197,6 +216,10 @@ class JMAPClient:
             email_obj["cc"] = cc
         if bcc:
             email_obj["bcc"] = bcc
+        if in_reply_to:
+            email_obj["header:In-Reply-To:asMessageIds"] = in_reply_to
+        if references:
+            email_obj["header:References:asMessageIds"] = references
 
         # mailboxIds 必填
         if sent_id:
@@ -275,6 +298,7 @@ class JMAPClient:
                     "accountId": self._account_id,
                     "filter": {"text": query},
                     "sort": [{"property": "receivedAt", "isAscending": False}],
+                    "calculateTotal": True,
                     "limit": limit,
                 }, "0"],
                 ["Email/get", {
@@ -291,7 +315,9 @@ class JMAPClient:
         total = 0
         for resp in data.get("methodResponses", []):
             if resp[0] == "Email/query":
-                total = resp[1].get("total", 0)
+                total = resp[1].get("total") or len(resp[1].get("ids", []))
             elif resp[0] == "Email/get":
                 emails = resp[1].get("list", [])
+        if total == 0 and emails:
+            total = len(emails)
         return {"emails": emails, "total": total}

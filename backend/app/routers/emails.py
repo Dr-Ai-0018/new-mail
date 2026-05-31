@@ -50,11 +50,16 @@ async def send_email(req: SendEmailRequest, jmap: JMAPClient = Depends(get_jmap_
         raise HTTPException(status_code=400, detail="No sender identity available")
 
     default_identity = identities[0]
+    in_reply_to: list[str] | None = None
+    references: list[str] | None = None
     if req.in_reply_to_id:
         original_email = await jmap.get_email(req.in_reply_to_id)
         if not original_email:
             raise HTTPException(status_code=404, detail="Reply target email not found")
-        # TODO: 将原邮件的 messageId/references 写入新邮件头，实现完整回复链路。
+        message_ids = original_email.get("messageId") or []
+        if message_ids:
+            in_reply_to = [message_ids[-1]]
+            references = list(dict.fromkeys([*(original_email.get("references") or []), message_ids[-1]]))
 
     result = await jmap.send_email(
         identity_id=default_identity["id"],
@@ -65,6 +70,8 @@ async def send_email(req: SendEmailRequest, jmap: JMAPClient = Depends(get_jmap_
         subject=req.subject,
         text_body=req.text_body,
         html_body=req.html_body,
+        in_reply_to=in_reply_to,
+        references=references,
     )
     return {
         "status": "sent",
