@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.exceptions import JMAPError, StalwartError
 
 
 class JMAPClient:
@@ -20,8 +21,19 @@ class JMAPClient:
     async def _ensure_session(self, client: httpx.AsyncClient) -> None:
         if self._session:
             return
-        r = await client.get(f"{self.base_url}/jmap/session")
-        r.raise_for_status()
+        try:
+            r = await client.get(f"{self.base_url}/jmap/session")
+            r.raise_for_status()
+        except httpx.TimeoutException as exc:
+            raise StalwartError("邮件服务器连接超时") from exc
+        except httpx.ConnectError as exc:
+            raise StalwartError("邮件服务器连接超时") from exc
+        except httpx.HTTPStatusError as exc:
+            raise JMAPError(
+                "获取 JMAP 会话失败",
+                detail={"upstream_status": exc.response.status_code},
+            ) from exc
+
         self._session = r.json()
         self._api_url = self._session["apiUrl"]
         self._account_id = next(iter(self._session["accounts"].keys()))
@@ -31,11 +43,60 @@ class JMAPClient:
             await self._ensure_session(client)
             payload = {
                 "using": using,
-                "methodCalls": method_calls,
+                "methodCalls": self._hydrate_account_id(method_calls),
             }
-            r = await client.post(self._api_url, json=payload)
-            r.raise_for_status()
-            return r.json()
+            try:
+                r = await client.post(self._api_url, json=payload)
+                r.raise_for_status()
+            except httpx.TimeoutException as exc:
+                raise StalwartError("邮件服务器连接超时") from exc
+            except httpx.ConnectError as exc:
+                raise StalwartError("邮件服务器连接超时") from exc
+            except httpx.HTTPStatusError as exc:
+                raise JMAPError(
+                    "JMAP 请求失败",
+                    detail={"upstream_status": exc.response.status_code},
+                ) from exc
+
+            data = r.json()
+            self._raise_for_method_errors(data)
+            return data
+
+    def _hydrate_account_id(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            hydrated = {}
+            for key, item in value.items():
+                if key == "accountId" and item is None:
+                    hydrated[key] = self._account_id
+                else:
+                    hydrated[key] = self._hydrate_account_id(item)
+            return hydrated
+        if isinstance(value, list):
+            return [self._hydrate_account_id(item) for item in value]
+        return value
+
+    def _raise_for_method_errors(self, data: dict[str, Any]) -> None:
+        for response in data.get("methodResponses", []):
+            method_name = response[0]
+            if method_name == "error":
+                raise JMAPError("JMAP 方法调用失败", detail={"response": response[1]})
+            if method_name.endswith("/set"):
+                error_bucket = response[1].get("notCreated") or response[1].get("notUpdated") or response[1].get("notDestroyed")
+                if error_bucket:
+                    raise JMAPError("JMAP 写入失败", detail={"response": response[1]})
+
+    @staticmethod
+    def extract_sent_email_id(data: dict[str, Any]) -> str | None:
+        for response in data.get("methodResponses", []):
+            if response[0] != "Email/set":
+                continue
+            created = response[1].get("created", {})
+            draft = created.get("draft")
+            if draft:
+                return draft.get("id")
+            if created:
+                return next(iter(created.values())).get("id")
+        return None
 
     @property
     def account_id(self) -> str | None:
@@ -67,6 +128,7 @@ class JMAPClient:
                     "accountId": self._account_id,
                     "filter": {"inMailbox": mailbox_id},
                     "sort": [{"property": "receivedAt", "isAscending": not sort_desc}],
+                    "calculateTotal": True,
                     "limit": limit,
                     "position": position,
                 }, "0"],
@@ -85,9 +147,11 @@ class JMAPClient:
         total = 0
         for resp in data.get("methodResponses", []):
             if resp[0] == "Email/query":
-                total = resp[1].get("total", 0)
+                total = resp[1].get("total") or len(resp[1].get("ids", []))
             elif resp[0] == "Email/get":
                 emails = resp[1].get("list", [])
+        if total == 0 and emails:
+            total = len(emails)
         return {"emails": emails, "total": total}
 
     async def get_email(self, email_id: str) -> dict | None:
@@ -100,6 +164,7 @@ class JMAPClient:
                 "properties": [
                     "id", "threadId", "subject", "from", "to", "cc", "bcc",
                     "replyTo", "receivedAt", "sentAt", "preview", "keywords",
+                    "messageId", "inReplyTo", "references",
                     "hasAttachment", "size", "bodyStructure", "bodyValues",
                     "textBody", "htmlBody", "attachments",
                 ],
@@ -118,8 +183,12 @@ class JMAPClient:
         from_email: str,
         to: list[dict],
         subject: str,
+        cc: list[dict] | None = None,
+        bcc: list[dict] | None = None,
         text_body: str = "",
         html_body: str = "",
+        in_reply_to: list[str] | None = None,
+        references: list[str] | None = None,
     ) -> dict:
         """发送邮件"""
         # 先获取 Sent 文件夹 ID
@@ -129,15 +198,17 @@ class JMAPClient:
             if mb.get("role") == "sent":
                 sent_id = mb["id"]
                 break
+        if not sent_id:
+            raise JMAPError(
+                "未找到已发送文件夹",
+                detail={"available_roles": [mb.get("role") for mb in mailboxes]},
+            )
 
-        body_parts = []
         body_values = {}
 
         if html_body:
-            body_parts.append({"partId": "html", "type": "text/html"})
             body_values["html"] = {"value": html_body}
         if text_body:
-            body_parts.append({"partId": "text", "type": "text/plain"})
             body_values["text"] = {"value": text_body}
 
         email_obj = {
@@ -146,10 +217,17 @@ class JMAPClient:
             "subject": subject,
             "bodyValues": body_values,
         }
+        if cc:
+            email_obj["cc"] = cc
+        if bcc:
+            email_obj["bcc"] = bcc
+        if in_reply_to:
+            email_obj["header:In-Reply-To:asMessageIds"] = in_reply_to
+        if references:
+            email_obj["header:References:asMessageIds"] = references
 
         # mailboxIds 必填
-        if sent_id:
-            email_obj["mailboxIds"] = {sent_id: True}
+        email_obj["mailboxIds"] = {sent_id: True}
 
         if html_body:
             email_obj["htmlBody"] = [{"partId": "html", "type": "text/html"}]
@@ -173,7 +251,7 @@ class JMAPClient:
                             "emailId": "#draft",
                             "envelope": {
                                 "mailFrom": {"email": from_email},
-                                "rcptTo": to,
+                                "rcptTo": [*to, *(cc or []), *(bcc or [])],
                             },
                         },
                     },
@@ -224,6 +302,7 @@ class JMAPClient:
                     "accountId": self._account_id,
                     "filter": {"text": query},
                     "sort": [{"property": "receivedAt", "isAscending": False}],
+                    "calculateTotal": True,
                     "limit": limit,
                 }, "0"],
                 ["Email/get", {
@@ -240,7 +319,9 @@ class JMAPClient:
         total = 0
         for resp in data.get("methodResponses", []):
             if resp[0] == "Email/query":
-                total = resp[1].get("total", 0)
+                total = resp[1].get("total") or len(resp[1].get("ids", []))
             elif resp[0] == "Email/get":
                 emails = resp[1].get("list", [])
+        if total == 0 and emails:
+            total = len(emails)
         return {"emails": emails, "total": total}

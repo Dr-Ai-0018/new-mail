@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
+    refresh_token_ttl_seconds: int = 7 * 24 * 60 * 60
 
     # Stalwart
     stalwart_url: str = "https://mail.example.com"
@@ -40,3 +41,14 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+_INSECURE_DEFAULTS = {
+    "change-me-in-production",
+    "change-me-jwt-secret",
+    "change-me-32-byte-aes-key-here!!",
+}
+
+if not settings.debug:
+    for key in ("secret_key", "jwt_secret", "aes_key"):
+        if getattr(settings, key) in _INSECURE_DEFAULTS:
+            raise RuntimeError(f"生产环境必须配置 {key.upper()}，不能使用默认值")
