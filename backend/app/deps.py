@@ -36,7 +36,10 @@ async def get_current_user(
 
 async def get_jmap_client(user: User = Depends(get_current_user)) -> JMAPClient:
     """为当前用户创建 JMAP 客户端"""
-    app_password = decrypt(user.encrypted_app_password)
+    try:
+        app_password = decrypt(user.encrypted_app_password)
+    except Exception:
+        raise HTTPException(status_code=500, detail="邮箱凭据异常，请联系管理员")
     return JMAPClient(username=user.stalwart_username, app_password=app_password)
 
 

@@ -1,13 +1,24 @@
 """全局异常处理"""
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.exceptions import StalwartError
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(request: Request, exc: HTTPException):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "error": "HTTPError",
+                "message": exc.detail if isinstance(exc.detail, str) else str(exc.detail),
+                "detail": None,
+            },
+        )
+
     @app.exception_handler(StalwartError)
     async def stalwart_error_handler(request: Request, exc: StalwartError):
         return JSONResponse(

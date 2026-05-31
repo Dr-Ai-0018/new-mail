@@ -40,3 +40,14 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+_INSECURE_DEFAULTS = {
+    "change-me-in-production",
+    "change-me-jwt-secret",
+    "change-me-32-byte-aes-key-here!!",
+}
+
+if not settings.debug:
+    for key in ("secret_key", "jwt_secret", "aes_key"):
+        if getattr(settings, key) in _INSECURE_DEFAULTS:
+            raise RuntimeError(f"生产环境必须配置 {key.upper()}，不能使用默认值")

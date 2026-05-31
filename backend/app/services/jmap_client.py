@@ -198,6 +198,11 @@ class JMAPClient:
             if mb.get("role") == "sent":
                 sent_id = mb["id"]
                 break
+        if not sent_id:
+            raise JMAPError(
+                "未找到已发送文件夹",
+                detail={"available_roles": [mb.get("role") for mb in mailboxes]},
+            )
 
         body_values = {}
 
@@ -222,8 +227,7 @@ class JMAPClient:
             email_obj["header:References:asMessageIds"] = references
 
         # mailboxIds 必填
-        if sent_id:
-            email_obj["mailboxIds"] = {sent_id: True}
+        email_obj["mailboxIds"] = {sent_id: True}
 
         if html_body:
             email_obj["htmlBody"] = [{"partId": "html", "type": "text/html"}]

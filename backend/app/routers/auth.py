@@ -1,11 +1,14 @@
 """注册 / 登录 / 刷新 token"""
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.deps import get_current_user
+from app.exceptions import StalwartError
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -20,6 +23,7 @@ from app.security.password import hash_password, verify_password
 from app.services.stalwart_admin import stalwart_admin
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
@@ -37,8 +41,12 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
             username=req.username,
             display_name=req.display_name,
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to create mailbox: {e}")
+    except StalwartError:
+        logger.exception("Stalwart mailbox creation failed for user %s", req.username)
+        raise HTTPException(status_code=502, detail="邮箱创建失败，请稍后重试")
+    except Exception:
+        logger.exception("Unexpected mailbox creation failure for user %s", req.username)
+        raise HTTPException(status_code=500, detail="注册失败，请稍后重试")
 
     # 创建本地用户
     user = User(
@@ -49,9 +57,18 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
         stalwart_username=req.username,
         encrypted_app_password=encrypt(app_password),
     )
-    db.add(user)
-    await db.commit()
-    await db.refresh(user)
+    try:
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+    except Exception:
+        await db.rollback()
+        logger.exception("Database create user failed, cleaning stalwart account for %s", req.username)
+        try:
+            await stalwart_admin.delete_account(req.username)
+        except Exception:
+            logger.exception("Failed to cleanup stalwart account for %s", req.username)
+        raise HTTPException(status_code=500, detail="注册失败，请稍后重试")
 
     return TokenResponse(
         access_token=create_access_token(user.id, user.username),
