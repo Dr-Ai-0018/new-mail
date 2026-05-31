@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import DOMPurify from 'dompurify'
 import { useEmailStore } from '@/stores/email'
+import { useUiStore } from '@/stores/ui'
 
 const emailStore = useEmailStore()
+const ui = useUiStore()
 
 const email = computed(() => emailStore.selectedEmail)
 
@@ -18,7 +21,9 @@ const senderEmail = computed(() => {
 const senderInitials = computed(() => {
   const name = senderName.value
   const parts = name.split(/\s+/)
-  if (parts.length >= 2) return (parts[0]![0]! + parts[1]![0]!).toUpperCase()
+  if (parts.length >= 2 && parts[0] && parts[1]) {
+    return (parts[0][0]! + parts[1][0]!).toUpperCase()
+  }
   return name.slice(0, 2).toUpperCase()
 })
 
@@ -38,27 +43,39 @@ const formattedDate = computed(() => {
   })
 })
 
-const bodyHtml = computed(() => {
+const sanitizedBodyHtml = computed(() => {
   if (!email.value?.bodyValues) return ''
+
+  let raw = ''
   const htmlParts = email.value.htmlBody
   if (htmlParts?.length) {
     const partId = htmlParts[0]?.partId
     if (partId && email.value.bodyValues[partId]) {
-      return email.value.bodyValues[partId]!.value
+      raw = email.value.bodyValues[partId]!.value
     }
   }
-  const textParts = email.value.textBody
-  if (textParts?.length) {
-    const partId = textParts[0]?.partId
-    if (partId && email.value.bodyValues[partId]) {
-      const text = email.value.bodyValues[partId]!.value
-      return text
-        .split('\n')
-        .map((line) => `<p>${escapeHtml(line) || '&nbsp;'}</p>`)
-        .join('')
+
+  if (!raw) {
+    const textParts = email.value.textBody
+    if (textParts?.length) {
+      const partId = textParts[0]?.partId
+      if (partId && email.value.bodyValues[partId]) {
+        const text = email.value.bodyValues[partId]!.value
+        raw = text
+          .split('\n')
+          .map((line) => `<p>${escapeHtml(line) || '&nbsp;'}</p>`)
+          .join('')
+      }
     }
   }
-  return ''
+
+  if (!raw) return ''
+
+  return DOMPurify.sanitize(raw, {
+    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form'],
+    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover'],
+    ADD_ATTR: ['target', 'rel'],
+  })
 })
 
 function escapeHtml(str: string): string {
@@ -66,6 +83,46 @@ function escapeHtml(str: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+}
+
+function getPlainTextBody(): string {
+  if (!email.value?.bodyValues) return ''
+  const textParts = email.value.textBody
+  if (textParts?.length) {
+    const partId = textParts[0]?.partId
+    if (partId && email.value.bodyValues[partId]) {
+      return email.value.bodyValues[partId]!.value
+    }
+  }
+  return email.value.preview ?? ''
+}
+
+function handleReply() {
+  if (!email.value) return
+  const from = email.value.from?.[0]
+  const originalBody = getPlainTextBody()
+  const quoted = originalBody
+    .split('\n')
+    .map((l) => `> ${l}`)
+    .join('\n')
+
+  ui.openComposeWith({
+    to: from?.email ?? '',
+    subject: `Re: ${email.value.subject ?? ''}`,
+    body: `\n\n--- Original Message ---\n${quoted}`,
+    inReplyToId: email.value.id,
+  })
+}
+
+function handleForward() {
+  if (!email.value) return
+  const originalBody = getPlainTextBody()
+
+  ui.openComposeWith({
+    to: '',
+    subject: `Fwd: ${email.value.subject ?? ''}`,
+    body: `\n\n--- Forwarded Message ---\nFrom: ${senderName.value} <${senderEmail.value}>\nDate: ${formattedDate.value}\nSubject: ${email.value.subject ?? ''}\n\n${originalBody}`,
+  })
 }
 </script>
 
@@ -82,13 +139,13 @@ function escapeHtml(str: string): string {
 
   <div v-else-if="email" class="rd">
     <div class="rd-bar">
-      <button class="rd-btn">
+      <button class="rd-btn" @click="handleReply">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <polyline points="9 17 4 12 9 7" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" />
         </svg>
         Reply
       </button>
-      <button class="rd-btn">
+      <button class="rd-btn" @click="handleForward">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <polyline points="15 17 20 12 15 7" /><path d="M4 18v-2a4 4 0 0 1 4-4h12" />
         </svg>
@@ -117,7 +174,7 @@ function escapeHtml(str: string): string {
       </div>
     </div>
 
-    <div class="rd-body" v-html="bodyHtml" />
+    <div class="rd-body" v-html="sanitizedBodyHtml" />
   </div>
 </template>
 
@@ -241,14 +298,16 @@ function escapeHtml(str: string): string {
   color: var(--c-primary-text);
   text-decoration: underline;
 }
+.rd-body :deep(img) {
+  max-width: 100%;
+  height: auto;
+}
 
-/* Loading skeleton */
 .rd-loading {
   max-width: 680px;
   margin: 0 auto;
   padding: 60px 44px;
 }
-
 .rd-error {
   max-width: 680px;
   margin: 0 auto;

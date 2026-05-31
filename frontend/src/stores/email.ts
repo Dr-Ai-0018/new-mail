@@ -82,10 +82,18 @@ export const useEmailStore = defineStore('email', () => {
   }
 
   async function markEmailRead(emailId: string) {
-    await emailApi.markRead(emailId)
     const email = emails.value.find((e) => e.id === emailId)
-    if (email?.keywords) {
+    const wasUnread = email && !email.keywords?.['$seen']
+    await emailApi.markRead(emailId)
+    if (email) {
+      if (!email.keywords) email.keywords = {}
       email.keywords['$seen'] = true
+    }
+    if (wasUnread && currentMailboxId.value) {
+      const mb = mailboxes.value.find((m) => m.id === currentMailboxId.value)
+      if (mb && mb.unreadEmails != null && mb.unreadEmails > 0) {
+        mb.unreadEmails--
+      }
     }
   }
 

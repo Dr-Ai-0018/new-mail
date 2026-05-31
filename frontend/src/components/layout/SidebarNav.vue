@@ -19,23 +19,24 @@ const ui = useUiStore()
 
 const navItems = [
   { key: 'inbox', icon: MailOutline, label: 'Inbox', role: 'inbox' },
-  { key: 'starred', icon: StarOutline, label: 'Starred', role: undefined },
+  { key: 'starred', icon: StarOutline, label: 'Starred · Coming soon', disabled: true },
   { key: 'sent', icon: SendOutline, label: 'Sent', role: 'sent' },
   { key: 'drafts', icon: CreateOutline, label: 'Drafts', role: 'drafts' },
   { key: 'archive', icon: ArchiveOutline, label: 'Archive', role: 'archive' },
 ]
 
 const extraItems = [
-  { key: 'contacts', icon: PeopleOutline, label: 'Contacts' },
-  { key: 'calendar', icon: CalendarOutline, label: 'Calendar' },
+  { key: 'contacts', icon: PeopleOutline, label: 'Contacts · Coming soon', disabled: true },
+  { key: 'calendar', icon: CalendarOutline, label: 'Calendar · Coming soon', disabled: true },
 ]
 
 const bottomItems = [
   { key: 'trash', icon: TrashOutline, label: 'Trash', role: 'trash' },
-  { key: 'settings', icon: SettingsOutline, label: 'Settings' },
+  { key: 'settings', icon: SettingsOutline, label: 'Settings · Coming soon', disabled: true },
 ]
 
-function handleNav(item: { key: string; role?: string }) {
+function handleNav(item: { key: string; role?: string; disabled?: boolean }) {
+  if (item.disabled) return
   if (item.role) {
     const mb = emailStore.mailboxByRole(item.role)
     if (mb) emailStore.selectMailbox(mb.id)
@@ -74,7 +75,7 @@ function getBadge(item: { role?: string }) {
       v-for="item in navItems"
       :key="item.key"
       class="sb-item"
-      :class="{ active: isActive(item) }"
+      :class="{ active: isActive(item), disabled: item.disabled }"
       @click="handleNav(item)"
     >
       <span class="sb-tip">{{ item.label }}</span>
@@ -88,6 +89,7 @@ function getBadge(item: { role?: string }) {
       v-for="item in extraItems"
       :key="item.key"
       class="sb-item"
+      :class="{ disabled: item.disabled }"
       @click="handleNav(item)"
     >
       <span class="sb-tip">{{ item.label }}</span>
@@ -101,7 +103,7 @@ function getBadge(item: { role?: string }) {
       v-for="item in bottomItems"
       :key="item.key"
       class="sb-item"
-      :class="{ active: isActive(item) }"
+      :class="{ active: isActive(item), disabled: item.disabled }"
       @click="handleNav(item)"
     >
       <span class="sb-tip">{{ item.label }}</span>
@@ -194,6 +196,15 @@ function getBadge(item: { role?: string }) {
 }
 .sb-item:active {
   transform: scale(0.95);
+}
+.sb-item.disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.sb-item.disabled:hover {
+  background: transparent;
+  transform: none;
+  color: var(--c-t3);
 }
 .sb-item.active {
   background: var(--c-sidebar-active);

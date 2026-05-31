@@ -21,18 +21,19 @@ const dockRef = ref<HTMLElement | null>(null)
 
 const navItems = [
   { key: 'inbox', icon: MailOutline, label: 'Inbox', role: 'inbox' },
-  { key: 'starred', icon: StarOutline, label: 'Starred' },
+  { key: 'starred', icon: StarOutline, label: 'Starred · Coming soon', disabled: true },
   { key: 'sent', icon: SendOutline, label: 'Sent', role: 'sent' },
   { key: 'drafts', icon: CreateOutline, label: 'Drafts', role: 'drafts' },
   { key: 'archive', icon: ArchiveOutline, label: 'Archive', role: 'archive' },
 ]
 
 const extraItems = [
-  { key: 'contacts', icon: PeopleOutline, label: 'Contacts' },
-  { key: 'calendar', icon: CalendarOutline, label: 'Calendar' },
+  { key: 'contacts', icon: PeopleOutline, label: 'Contacts · Coming soon', disabled: true },
+  { key: 'calendar', icon: CalendarOutline, label: 'Calendar · Coming soon', disabled: true },
 ]
 
-function handleNav(item: { key: string; role?: string }) {
+function handleNav(item: { key: string; role?: string; disabled?: boolean }) {
+  if (item.disabled) return
   if (item.role) {
     const mb = emailStore.mailboxByRole(item.role)
     if (mb) emailStore.selectMailbox(mb.id)
@@ -110,7 +111,7 @@ onUnmounted(() => {
         v-for="item in navItems"
         :key="item.key"
         class="dk"
-        :class="{ active: isActive(item) }"
+        :class="{ active: isActive(item), disabled: item.disabled }"
         @click="handleNav(item)"
       >
         <div class="dk-tip">{{ item.label }}</div>
@@ -126,6 +127,7 @@ onUnmounted(() => {
         v-for="item in extraItems"
         :key="item.key"
         class="dk"
+        :class="{ disabled: item.disabled }"
         @click="handleNav(item)"
       >
         <div class="dk-tip">{{ item.label }}</div>
@@ -206,11 +208,15 @@ onUnmounted(() => {
   transition: color 0.1s, width 0.22s var(--spring), height 0.22s var(--spring);
 }
 
-.dk:hover .dk-icon {
+.dk:hover:not(.disabled) .dk-icon {
   color: var(--c-t0);
 }
-.dk:hover .dk-i {
+.dk:hover:not(.disabled) .dk-i {
   box-shadow: 0 0 16px var(--c-glow);
+}
+.dk.disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .dk.active .dk-i {

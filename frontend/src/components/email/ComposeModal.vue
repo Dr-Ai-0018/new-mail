@@ -13,9 +13,18 @@ const body = ref('')
 const sending = ref(false)
 const error = ref('')
 
+const inReplyToId = ref<string | undefined>(undefined)
+
 watch(() => ui.composeOpen, (open) => {
   if (open) {
     error.value = ''
+    const prefill = ui.composePrefill
+    if (prefill) {
+      to.value = prefill.to ?? ''
+      subject.value = prefill.subject ?? ''
+      body.value = prefill.body ?? ''
+      inReplyToId.value = prefill.inReplyToId
+    }
   }
 })
 
@@ -25,6 +34,7 @@ function reset() {
   body.value = ''
   error.value = ''
   sending.value = false
+  inReplyToId.value = undefined
 }
 
 function close() {
@@ -60,6 +70,7 @@ async function handleSend() {
       to: recipients,
       subject: subject.value,
       text_body: body.value,
+      in_reply_to_id: inReplyToId.value,
     })
     close()
     showToast('Email sent successfully')
