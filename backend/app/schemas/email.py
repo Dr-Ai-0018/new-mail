@@ -1,0 +1,105 @@
+"""邮件相关的请求/响应模型"""
+
+from typing import Any
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class EmailSchemaBase(BaseModel):
+    model_config = {
+        "populate_by_name": True,
+        "extra": "ignore",
+    }
+
+
+class EmailRecipient(EmailSchemaBase):
+    email: EmailStr
+    name: str | None = None
+
+
+class EmailSummary(EmailSchemaBase):
+    """邮件列表项"""
+
+    id: str
+    thread_id: str | None = Field(None, alias="threadId")
+    subject: str | None = None
+    from_: list[EmailRecipient] | None = Field(None, alias="from")
+    to: list[EmailRecipient] | None = None
+    received_at: str | None = Field(None, alias="receivedAt")
+    preview: str | None = None
+    keywords: dict[str, bool] | None = None
+    has_attachment: bool | None = Field(None, alias="hasAttachment")
+    size: int | None = None
+
+
+class EmailDetail(EmailSummary):
+    """邮件详情"""
+
+    cc: list[EmailRecipient] | None = None
+    bcc: list[EmailRecipient] | None = None
+    reply_to: list[EmailRecipient] | None = Field(None, alias="replyTo")
+    sent_at: str | None = Field(None, alias="sentAt")
+    body_values: dict | None = Field(None, alias="bodyValues")
+    text_body: list[dict] | None = Field(None, alias="textBody")
+    html_body: list[dict] | None = Field(None, alias="htmlBody")
+    attachments: list[dict] | None = None
+
+
+class MailboxInfo(EmailSchemaBase):
+    """邮箱文件夹"""
+
+    id: str
+    name: str
+    role: str | None = None
+    total_emails: int | None = Field(None, alias="totalEmails")
+    unread_emails: int | None = Field(None, alias="unreadEmails")
+    sort_order: int | None = Field(None, alias="sortOrder")
+
+
+class EmailListResponse(EmailSchemaBase):
+    emails: list[EmailSummary]
+    total: int
+
+
+class MailboxListResponse(EmailSchemaBase):
+    mailboxes: list[MailboxInfo]
+
+
+class EmailDetailResponse(EmailSchemaBase):
+    email: EmailDetail | None = None
+
+
+class IdentityInfo(EmailSchemaBase):
+    id: str
+    name: str | None = None
+    email: EmailStr
+    reply_to: list[EmailRecipient] | None = Field(None, alias="replyTo")
+    bcc: list[EmailRecipient] | None = None
+    text_signature: str | None = Field(None, alias="textSignature")
+    html_signature: str | None = Field(None, alias="htmlSignature")
+    may_delete: bool | None = Field(None, alias="mayDelete")
+
+
+class IdentityListResponse(EmailSchemaBase):
+    identities: list[IdentityInfo]
+
+
+class SendEmailRequest(EmailSchemaBase):
+    to: list[EmailRecipient]
+    cc: list[EmailRecipient] = Field(default_factory=list)
+    bcc: list[EmailRecipient] = Field(default_factory=list)
+    subject: str = Field(max_length=998)
+    text_body: str = ""
+    html_body: str = ""
+    in_reply_to_id: str | None = None
+
+
+class SendEmailResponse(EmailSchemaBase):
+    status: str
+    email_id: str | None = None
+
+
+class JmapRawResponse(EmailSchemaBase):
+    method_responses: list[list[Any]] = Field(default_factory=list, alias="methodResponses")
+    session_state: str | None = Field(None, alias="sessionState")
+    created_ids: dict[str, str] | None = Field(None, alias="createdIds")

@@ -1,21 +1,30 @@
 """邮件操作路由"""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.deps import get_jmap_client
+from app.schemas.email import (
+    EmailDetailResponse,
+    EmailListResponse,
+    IdentityListResponse,
+    JmapRawResponse,
+    MailboxListResponse,
+    SendEmailRequest,
+    SendEmailResponse,
+)
 from app.services.jmap_client import JMAPClient
 
 router = APIRouter(prefix="/emails", tags=["emails"])
 
 
-@router.get("/mailboxes")
+@router.get("/mailboxes", response_model=MailboxListResponse)
 async def list_mailboxes(jmap: JMAPClient = Depends(get_jmap_client)):
     """获取邮箱文件夹列表"""
     mailboxes = await jmap.get_mailboxes()
     return {"mailboxes": mailboxes}
 
 
-@router.get("/list")
+@router.get("/list", response_model=EmailListResponse)
 async def list_emails(
     mailbox_id: str,
     limit: int = Query(default=50, le=100),
@@ -26,16 +35,53 @@ async def list_emails(
     return await jmap.query_emails(mailbox_id=mailbox_id, limit=limit, position=position)
 
 
-@router.get("/{email_id}")
+@router.get("/identities", response_model=IdentityListResponse)
+async def list_identities(jmap: JMAPClient = Depends(get_jmap_client)):
+    """获取发信身份列表"""
+    identities = await jmap.get_identities()
+    return {"identities": identities}
+
+
+@router.post("/send", response_model=SendEmailResponse, status_code=status.HTTP_200_OK)
+async def send_email(req: SendEmailRequest, jmap: JMAPClient = Depends(get_jmap_client)):
+    """发送邮件"""
+    identities = await jmap.get_identities()
+    if not identities:
+        raise HTTPException(status_code=400, detail="No sender identity available")
+
+    default_identity = identities[0]
+    if req.in_reply_to_id:
+        original_email = await jmap.get_email(req.in_reply_to_id)
+        if not original_email:
+            raise HTTPException(status_code=404, detail="Reply target email not found")
+        # TODO: 将原邮件的 messageId/references 写入新邮件头，实现完整回复链路。
+
+    result = await jmap.send_email(
+        identity_id=default_identity["id"],
+        from_email=default_identity["email"],
+        to=[recipient.model_dump(exclude_none=True) for recipient in req.to],
+        cc=[recipient.model_dump(exclude_none=True) for recipient in req.cc],
+        bcc=[recipient.model_dump(exclude_none=True) for recipient in req.bcc],
+        subject=req.subject,
+        text_body=req.text_body,
+        html_body=req.html_body,
+    )
+    return {
+        "status": "sent",
+        "email_id": jmap.extract_sent_email_id(result),
+    }
+
+
+@router.get("/{email_id}", response_model=EmailDetailResponse)
 async def get_email(email_id: str, jmap: JMAPClient = Depends(get_jmap_client)):
     """获取邮件详情"""
     email = await jmap.get_email(email_id)
     if not email:
-        return {"error": "Email not found"}
+        raise HTTPException(status_code=404, detail="Email not found")
     return {"email": email}
 
 
-@router.post("/search")
+@router.post("/search", response_model=EmailListResponse)
 async def search_emails(
     query: str = Query(min_length=1),
     limit: int = Query(default=50, le=100),
@@ -45,19 +91,19 @@ async def search_emails(
     return await jmap.search_emails(query=query, limit=limit)
 
 
-@router.patch("/{email_id}/read")
+@router.patch("/{email_id}/read", response_model=JmapRawResponse)
 async def mark_read(email_id: str, jmap: JMAPClient = Depends(get_jmap_client)):
     """标记已读"""
     return await jmap.update_email(email_id, {"keywords/$seen": True})
 
 
-@router.patch("/{email_id}/unread")
+@router.patch("/{email_id}/unread", response_model=JmapRawResponse)
 async def mark_unread(email_id: str, jmap: JMAPClient = Depends(get_jmap_client)):
     """标记未读"""
     return await jmap.update_email(email_id, {"keywords/$seen": None})
 
 
-@router.patch("/{email_id}/move")
+@router.patch("/{email_id}/move", response_model=JmapRawResponse)
 async def move_email(
     email_id: str,
     from_mailbox: str = Query(),
@@ -71,7 +117,7 @@ async def move_email(
     })
 
 
-@router.delete("/{email_id}")
+@router.delete("/{email_id}", response_model=JmapRawResponse)
 async def delete_email(email_id: str, jmap: JMAPClient = Depends(get_jmap_client)):
     """永久删除邮件"""
     return await jmap.delete_email(email_id)

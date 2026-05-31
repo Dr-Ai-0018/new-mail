@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.exceptions import JMAPError, StalwartError
 
 
 class JMAPClient:
@@ -20,8 +21,19 @@ class JMAPClient:
     async def _ensure_session(self, client: httpx.AsyncClient) -> None:
         if self._session:
             return
-        r = await client.get(f"{self.base_url}/jmap/session")
-        r.raise_for_status()
+        try:
+            r = await client.get(f"{self.base_url}/jmap/session")
+            r.raise_for_status()
+        except httpx.TimeoutException as exc:
+            raise StalwartError("邮件服务器连接超时") from exc
+        except httpx.ConnectError as exc:
+            raise StalwartError("邮件服务器连接超时") from exc
+        except httpx.HTTPStatusError as exc:
+            raise JMAPError(
+                "获取 JMAP 会话失败",
+                detail={"upstream_status": exc.response.status_code},
+            ) from exc
+
         self._session = r.json()
         self._api_url = self._session["apiUrl"]
         self._account_id = next(iter(self._session["accounts"].keys()))
@@ -33,9 +45,45 @@ class JMAPClient:
                 "using": using,
                 "methodCalls": method_calls,
             }
-            r = await client.post(self._api_url, json=payload)
-            r.raise_for_status()
-            return r.json()
+            try:
+                r = await client.post(self._api_url, json=payload)
+                r.raise_for_status()
+            except httpx.TimeoutException as exc:
+                raise StalwartError("邮件服务器连接超时") from exc
+            except httpx.ConnectError as exc:
+                raise StalwartError("邮件服务器连接超时") from exc
+            except httpx.HTTPStatusError as exc:
+                raise JMAPError(
+                    "JMAP 请求失败",
+                    detail={"upstream_status": exc.response.status_code},
+                ) from exc
+
+            data = r.json()
+            self._raise_for_method_errors(data)
+            return data
+
+    def _raise_for_method_errors(self, data: dict[str, Any]) -> None:
+        for response in data.get("methodResponses", []):
+            method_name = response[0]
+            if method_name == "error":
+                raise JMAPError("JMAP 方法调用失败", detail={"response": response[1]})
+            if method_name.endswith("/set"):
+                error_bucket = response[1].get("notCreated") or response[1].get("notUpdated") or response[1].get("notDestroyed")
+                if error_bucket:
+                    raise JMAPError("JMAP 写入失败", detail={"response": response[1]})
+
+    @staticmethod
+    def extract_sent_email_id(data: dict[str, Any]) -> str | None:
+        for response in data.get("methodResponses", []):
+            if response[0] != "Email/set":
+                continue
+            created = response[1].get("created", {})
+            draft = created.get("draft")
+            if draft:
+                return draft.get("id")
+            if created:
+                return next(iter(created.values())).get("id")
+        return None
 
     @property
     def account_id(self) -> str | None:
@@ -118,6 +166,8 @@ class JMAPClient:
         from_email: str,
         to: list[dict],
         subject: str,
+        cc: list[dict] | None = None,
+        bcc: list[dict] | None = None,
         text_body: str = "",
         html_body: str = "",
     ) -> dict:
@@ -130,14 +180,11 @@ class JMAPClient:
                 sent_id = mb["id"]
                 break
 
-        body_parts = []
         body_values = {}
 
         if html_body:
-            body_parts.append({"partId": "html", "type": "text/html"})
             body_values["html"] = {"value": html_body}
         if text_body:
-            body_parts.append({"partId": "text", "type": "text/plain"})
             body_values["text"] = {"value": text_body}
 
         email_obj = {
@@ -146,6 +193,10 @@ class JMAPClient:
             "subject": subject,
             "bodyValues": body_values,
         }
+        if cc:
+            email_obj["cc"] = cc
+        if bcc:
+            email_obj["bcc"] = bcc
 
         # mailboxIds 必填
         if sent_id:
@@ -173,7 +224,7 @@ class JMAPClient:
                             "emailId": "#draft",
                             "envelope": {
                                 "mailFrom": {"email": from_email},
-                                "rcptTo": to,
+                                "rcptTo": [*to, *(cc or []), *(bcc or [])],
                             },
                         },
                     },
