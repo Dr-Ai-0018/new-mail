@@ -1,0 +1,42 @@
+"""应用配置 — 从环境变量加载"""
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+    )
+
+    # App
+    app_name: str = "KB Mail"
+    debug: bool = False
+    secret_key: str = "change-me-in-production"
+
+    # Database
+    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/kbmail"
+
+    # Redis
+    redis_url: str = "redis://localhost:6379/0"
+
+    # JWT
+    jwt_secret: str = "change-me-jwt-secret"
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 15
+    refresh_token_expire_days: int = 7
+
+    # Stalwart
+    stalwart_url: str = "https://mail.example.com"
+    stalwart_admin_user: str = ""
+    stalwart_admin_pass: str = ""
+
+    # AES encryption for app-passwords
+    aes_key: str = "change-me-32-byte-aes-key-here!!"  # 必须32字节
+
+    # CORS
+    cors_origins: list[str] = ["http://localhost:5173"]
+
+
+settings = Settings()

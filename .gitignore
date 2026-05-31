@@ -1,0 +1,82 @@
+# ========================
+# KB Mail .gitignore
+# ========================
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+dist/
+build/
+.venv/
+venv/
+*.pyd
+*.so
+
+# uv
+.python-version
+
+# ---------- Node / Vue ----------
+node_modules/
+frontend/dist/
+frontend/.output/
+*.local
+
+# ---------- Environment ----------
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+
+# ---------- IDE ----------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.sublime-*
+
+# ---------- OS ----------
+Thumbs.db
+Desktop.ini
+.DS_Store
+ehthumbs.db
+
+# ---------- Startup / test scripts ----------
+startup/
+
+# ---------- Docs / plans ----------
+docs/
+
+# ---------- AI assistants ----------
+.claude/
+.codex/
+.cursor/
+.windsurf/
+.aider*
+
+# ---------- Logs ----------
+*.log
+logs/
+
+# ---------- Database ----------
+*.sqlite3
+*.db
+
+# ---------- Docker (local volumes) ----------
+docker-data/
+pgdata/
+
+# ---------- Misc ----------
+*.bak
+*.tmp
+*.temp
+coverage/
+.nyc_output/
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
