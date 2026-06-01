@@ -1,8 +1,20 @@
 <script setup lang="ts">
+import { watch, nextTick } from 'vue'
 import { useEmailStore } from '@/stores/email'
 import type { EmailSummary } from '@/types'
 
 const emailStore = useEmailStore()
+
+// 当 focusedIndex 变化时，自动滚动到可见区域
+watch(
+  () => emailStore.focusedIndex,
+  async (idx) => {
+    if (idx < 0) return
+    await nextTick()
+    const el = document.querySelector(`.em[data-idx="${idx}"]`)
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  },
+)
 
 function isUnread(email: EmailSummary): boolean {
   return !email.keywords?.['$seen']
@@ -44,6 +56,53 @@ async function selectEmail(email: EmailSummary) {
 
 <template>
   <div class="email-list">
+    <!-- 批量操作工具栏 -->
+    <div v-if="emailStore.batchMode" class="batch-bar">
+      <label class="batch-selectall">
+        <input
+          type="checkbox"
+          :checked="emailStore.selectedCount === emailStore.emails.length && emailStore.emails.length > 0"
+          :indeterminate="emailStore.selectedCount > 0 && emailStore.selectedCount < emailStore.emails.length"
+          @change="emailStore.selectAll()"
+        />
+        <span v-if="emailStore.selectedCount">{{ emailStore.selectedCount }} selected</span>
+        <span v-else>Select all</span>
+      </label>
+      <div v-if="emailStore.selectedCount > 0" class="batch-actions">
+        <button title="Mark read" @click="emailStore.batchMarkRead()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+            <polyline points="22,6 12,13 2,6"/>
+          </svg>
+        </button>
+        <button title="Mark unread" @click="emailStore.batchMarkUnread()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"/><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+          </svg>
+        </button>
+        <button title="Star" @click="emailStore.batchStar()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+          </svg>
+        </button>
+        <button title="Archive" @click="emailStore.batchArchive()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+        </button>
+        <button title="Delete" @click="emailStore.batchDelete()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+          </svg>
+        </button>
+      </div>
+      <button class="batch-close" @click="emailStore.toggleBatchMode()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+
     <div v-if="emailStore.loadingEmails" class="list-loading">
       <div v-for="i in 5" :key="i" class="skeleton" />
     </div>
@@ -57,16 +116,25 @@ async function selectEmail(email: EmailSummary) {
     </div>
 
     <div
-      v-for="email in emailStore.emails"
+      v-for="(email, idx) in emailStore.emails"
       :key="email.id"
+      :data-idx="idx"
       class="em"
       :class="{
         unread: isUnread(email),
         active: emailStore.selectedEmail?.id === email.id,
+        focused: emailStore.focusedIndex === idx && emailStore.selectedEmail?.id !== email.id,
         starred: isStarred(email),
       }"
-      @click="selectEmail(email)"
+      @click="emailStore.batchMode ? emailStore.toggleSelect(email.id) : (selectEmail(email), emailStore.focusedIndex = idx)"
     >
+      <input
+        v-if="emailStore.batchMode"
+        type="checkbox"
+        class="em-checkbox"
+        :checked="emailStore.selectedIds.has(email.id)"
+        @click.stop="emailStore.toggleSelect(email.id)"
+      />
       <div class="em-row1">
         <span class="em-from">{{ getSenderName(email) }}</span>
         <span class="em-time">{{ formatTime(email.receivedAt) }}</span>
@@ -138,6 +206,10 @@ async function selectEmail(email: EmailSummary) {
   border-radius: 9px;
   box-shadow: inset 0 0 0 1px var(--c-border2);
   pointer-events: none;
+}
+.em.focused {
+  background: var(--c-hover);
+  box-shadow: inset 2px 0 0 var(--c-primary);
 }
 
 .em-act {
@@ -308,5 +380,94 @@ async function selectEmail(email: EmailSummary) {
 .load-more-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* ── 批量操作 ── */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--c-primary-soft);
+  border-radius: 9px;
+  margin: 4px 6px 2px;
+  position: relative;
+  z-index: 2;
+}
+.batch-selectall {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--c-t1);
+  cursor: pointer;
+  user-select: none;
+}
+.batch-selectall input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--c-primary);
+  cursor: pointer;
+}
+.batch-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.batch-actions button {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--c-t2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.08s, color 0.08s;
+}
+.batch-actions button:hover {
+  background: var(--c-hover);
+  color: var(--c-t0);
+}
+.batch-actions button svg {
+  width: 13px;
+  height: 13px;
+}
+.batch-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--c-t3);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+}
+.batch-close:hover {
+  color: var(--c-t0);
+}
+.batch-close svg {
+  width: 12px;
+  height: 12px;
+}
+
+.em-checkbox {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--c-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-right: 8px;
+  float: left;
+  margin-top: 2px;
+}
+.em.batch-selected {
+  background: var(--c-primary-soft);
 }
 </style>

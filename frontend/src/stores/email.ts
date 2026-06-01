@@ -14,6 +14,9 @@ export const useEmailStore = defineStore('email', () => {
   const emails = ref<EmailSummary[]>([])
   const totalEmails = ref(0)
   const selectedEmail = ref<EmailDetail | null>(null)
+  const focusedIndex = ref(-1)
+  const selectedIds = ref<Set<string>>(new Set())
+  const batchMode = ref(false)
   const loadingMailboxes = ref(false)
   const loadingEmails = ref(false)
   const loadingDetail = ref(false)
@@ -194,6 +197,154 @@ export const useEmailStore = defineStore('email', () => {
     }
   }
 
+  // ── 键盘导航 ──────────────────────────────
+
+  /** 聚焦下一封（j） */
+  function focusNext() {
+    if (emails.value.length === 0) return
+    focusedIndex.value = Math.min(focusedIndex.value + 1, emails.value.length - 1)
+  }
+
+  /** 聚焦上一封（k） */
+  function focusPrev() {
+    if (emails.value.length === 0) return
+    focusedIndex.value = Math.max(focusedIndex.value - 1, 0)
+  }
+
+  /** 打开当前聚焦的邮件（Enter / o） */
+  async function openFocused() {
+    const email = emails.value[focusedIndex.value]
+    if (!email) return
+    await fetchEmailDetail(email.id)
+    if (!email.keywords?.['$seen']) {
+      markEmailRead(email.id)
+    }
+  }
+
+  /** 切换当前邮件已读/未读（u） */
+  async function toggleUnread() {
+    const target = selectedEmail.value ?? emails.value[focusedIndex.value]
+    if (!target) return
+    const id = 'id' in target ? target.id : ''
+    if (!id) return
+    const email = emails.value.find((e) => e.id === id)
+    if (!email) return
+
+    const isSeen = !!email.keywords?.['$seen']
+    if (isSeen) {
+      await emailApi.markUnread(id)
+      if (email.keywords) delete email.keywords['$seen']
+      // 更新 mailbox 未读数
+      if (currentMailboxId.value) {
+        const mb = mailboxes.value.find((m) => m.id === currentMailboxId.value)
+        if (mb && mb.unreadEmails != null) mb.unreadEmails++
+      }
+    } else {
+      await emailApi.markRead(id)
+      if (!email.keywords) email.keywords = {}
+      email.keywords['$seen'] = true
+      if (currentMailboxId.value) {
+        const mb = mailboxes.value.find((m) => m.id === currentMailboxId.value)
+        if (mb && mb.unreadEmails != null && mb.unreadEmails > 0) mb.unreadEmails--
+      }
+    }
+    // 同步 detail
+    if (selectedEmail.value?.id === id) {
+      if (!selectedEmail.value.keywords) selectedEmail.value.keywords = {}
+      if (isSeen) {
+        delete selectedEmail.value.keywords['$seen']
+      } else {
+        selectedEmail.value.keywords['$seen'] = true
+      }
+    }
+  }
+
+  /** 获取当前操作目标邮件 ID（detail 优先，否则 focused） */
+  function activeEmailId(): string | null {
+    return selectedEmail.value?.id ?? emails.value[focusedIndex.value]?.id ?? null
+  }
+
+  // ── 批量操作 ──────────────────────────────
+
+  function toggleBatchMode() {
+    batchMode.value = !batchMode.value
+    if (!batchMode.value) selectedIds.value.clear()
+  }
+
+  function toggleSelect(emailId: string) {
+    const s = selectedIds.value
+    if (s.has(emailId)) {
+      s.delete(emailId)
+    } else {
+      s.add(emailId)
+    }
+    // 触发 reactivity（Set 是引用类型）
+    selectedIds.value = new Set(s)
+  }
+
+  function selectAll() {
+    if (selectedIds.value.size === emails.value.length) {
+      selectedIds.value = new Set()
+    } else {
+      selectedIds.value = new Set(emails.value.map((e) => e.id))
+    }
+  }
+
+  const selectedCount = computed(() => selectedIds.value.size)
+
+  async function batchDelete() {
+    const ids = [...selectedIds.value]
+    // 逐个删除（待 batch 端点可用后替换为单次调用）
+    await Promise.all(ids.map((id) => emailApi.deleteEmail(id)))
+    emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
+    if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
+      selectedEmail.value = null
+    }
+    selectedIds.value = new Set()
+  }
+
+  async function batchStar() {
+    const ids = [...selectedIds.value]
+    await Promise.all(ids.map((id) => emailApi.starEmail(id)))
+    for (const e of emails.value) {
+      if (selectedIds.value.has(e.id)) {
+        if (!e.keywords) e.keywords = {}
+        e.keywords['$flagged'] = true
+      }
+    }
+  }
+
+  async function batchArchive() {
+    const ids = [...selectedIds.value]
+    await Promise.all(ids.map((id) => emailApi.archiveEmail(id)))
+    emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
+    if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
+      selectedEmail.value = null
+    }
+    selectedIds.value = new Set()
+  }
+
+  async function batchMarkRead() {
+    const ids = [...selectedIds.value]
+    await Promise.all(ids.map((id) => emailApi.markRead(id)))
+    for (const e of emails.value) {
+      if (selectedIds.value.has(e.id)) {
+        if (!e.keywords) e.keywords = {}
+        e.keywords['$seen'] = true
+      }
+    }
+  }
+
+  async function batchMarkUnread() {
+    const ids = [...selectedIds.value]
+    await Promise.all(ids.map((id) => emailApi.markUnread(id)))
+    for (const e of emails.value) {
+      if (selectedIds.value.has(e.id) && e.keywords) {
+        delete e.keywords['$seen']
+      }
+    }
+  }
+
   function reset() {
     mailboxes.value = []
     currentMailboxId.value = null
@@ -203,6 +354,9 @@ export const useEmailStore = defineStore('email', () => {
     mailboxError.value = null
     emailError.value = null
     detailError.value = null
+    focusedIndex.value = -1
+    selectedIds.value = new Set()
+    batchMode.value = false
   }
 
   function getErrorMessage(error: unknown, fallback: string): string {
@@ -244,6 +398,23 @@ export const useEmailStore = defineStore('email', () => {
     deleteEmailById,
     toggleStar,
     archiveEmail,
+    focusedIndex,
+    focusNext,
+    focusPrev,
+    openFocused,
+    toggleUnread,
+    activeEmailId,
+    selectedIds,
+    batchMode,
+    toggleBatchMode,
+    toggleSelect,
+    selectAll,
+    selectedCount,
+    batchDelete,
+    batchStar,
+    batchArchive,
+    batchMarkRead,
+    batchMarkUnread,
     reset,
   }
 })

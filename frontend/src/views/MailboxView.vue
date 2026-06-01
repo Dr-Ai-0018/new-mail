@@ -75,6 +75,17 @@ watch(currentFolder, (folder) => {
         <div class="lp-title-row">
           <div class="lp-title">{{ folderTitle }}</div>
           <div v-if="unreadCount" class="lp-count">{{ unreadCount }} unread</div>
+          <button
+            class="lp-batch-btn"
+            :class="{ active: emailStore.batchMode }"
+            title="Select multiple"
+            @click="emailStore.toggleBatchMode()"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <polyline points="9 11 12 14 22 4" />
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+            </svg>
+          </button>
         </div>
         <div class="lp-filters">
           <button
@@ -164,6 +175,33 @@ watch(currentFolder, (folder) => {
   padding: 2px 9px;
   border-radius: 20px;
   border: 1px solid var(--c-border);
+}
+.lp-batch-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--c-border);
+  background: var(--c-bg2);
+  color: var(--c-t3);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  transition: all 0.12s;
+}
+.lp-batch-btn:hover {
+  color: var(--c-t0);
+  border-color: var(--c-border2);
+}
+.lp-batch-btn.active {
+  color: var(--c-primary-text);
+  background: var(--c-primary-soft);
+  border-color: rgba(91, 91, 214, 0.2);
+}
+.lp-batch-btn svg {
+  width: 13px;
+  height: 13px;
 }
 
 .lp-filters {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, onUnmounted } from 'vue'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
 import * as emailApi from '@/api/emails'
@@ -21,16 +21,107 @@ const uploading = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragOver = ref(false)
 
+// ── 草稿自动保存 ──
+const DRAFT_KEY = 'kb-compose-draft'
+const draftStatus = ref<'idle' | 'saving' | 'saved'>('idle')
+let draftTimer: ReturnType<typeof setInterval> | null = null
+let hasDraftToRestore = ref(false)
+
+interface DraftData {
+  to: string
+  subject: string
+  body: string
+  inReplyToId?: string
+  savedAt: number
+}
+
+function saveDraftToLocal() {
+  const hasContent = to.value.trim() || subject.value.trim() || body.value.trim()
+  if (!hasContent) {
+    localStorage.removeItem(DRAFT_KEY)
+    draftStatus.value = 'idle'
+    return
+  }
+  draftStatus.value = 'saving'
+  const draft: DraftData = {
+    to: to.value,
+    subject: subject.value,
+    body: body.value,
+    inReplyToId: inReplyToId.value,
+    savedAt: Date.now(),
+  }
+  localStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+  draftStatus.value = 'saved'
+}
+
+function loadDraftFromLocal(): DraftData | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY)
+    if (!raw) return null
+    const draft = JSON.parse(raw) as DraftData
+    // 超过 7 天的草稿丢弃
+    if (Date.now() - draft.savedAt > 7 * 24 * 60 * 60 * 1000) {
+      localStorage.removeItem(DRAFT_KEY)
+      return null
+    }
+    return draft
+  } catch {
+    return null
+  }
+}
+
+function restoreDraft() {
+  const draft = loadDraftFromLocal()
+  if (draft) {
+    to.value = draft.to
+    subject.value = draft.subject
+    body.value = draft.body
+    inReplyToId.value = draft.inReplyToId
+  }
+  hasDraftToRestore.value = false
+}
+
+function discardDraft() {
+  localStorage.removeItem(DRAFT_KEY)
+  hasDraftToRestore.value = false
+}
+
+function startDraftTimer() {
+  stopDraftTimer()
+  // 首次 5 秒后保存，之后每 30 秒
+  draftTimer = setInterval(saveDraftToLocal, 30_000)
+}
+
+function stopDraftTimer() {
+  if (draftTimer) {
+    clearInterval(draftTimer)
+    draftTimer = null
+  }
+}
+
+onUnmounted(stopDraftTimer)
+
 watch(() => ui.composeOpen, (open) => {
   if (open) {
     error.value = ''
+    draftStatus.value = 'idle'
     const prefill = ui.composePrefill
     if (prefill) {
       to.value = prefill.to ?? ''
       subject.value = prefill.subject ?? ''
       body.value = prefill.body ?? ''
       inReplyToId.value = prefill.inReplyToId
+      hasDraftToRestore.value = false
+    } else {
+      // 没有 prefill 时检查本地草稿
+      const draft = loadDraftFromLocal()
+      if (draft && (draft.to || draft.subject || draft.body)) {
+        hasDraftToRestore.value = true
+      }
     }
+    startDraftTimer()
+  } else {
+    stopDraftTimer()
   }
 })
 
@@ -44,9 +135,13 @@ function reset() {
   uploadedAttachments.value = []
   uploading.value = false
   dragOver.value = false
+  draftStatus.value = 'idle'
+  hasDraftToRestore.value = false
 }
 
 function close() {
+  // 关闭前保存一次草稿（如果有内容）
+  saveDraftToLocal()
   ui.composeOpen = false
   reset()
 }
@@ -125,6 +220,7 @@ async function handleSend() {
         ? uploadedAttachments.value
         : undefined,
     })
+    localStorage.removeItem(DRAFT_KEY)
     close()
     showToast('Email sent successfully')
   } catch (e: unknown) {
@@ -188,6 +284,13 @@ function createToastContainer(): HTMLElement {
                   <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
               </button>
+            </div>
+
+            <!-- 草稿恢复提示 -->
+            <div v-if="hasDraftToRestore" class="draft-banner">
+              <span>You have an unsaved draft.</span>
+              <button class="draft-restore-btn" @click="restoreDraft">Restore</button>
+              <button class="draft-discard-btn" @click="discardDraft">Discard</button>
             </div>
 
             <div class="compose-field">
@@ -279,6 +382,13 @@ function createToastContainer(): HTMLElement {
                 </svg>
                 Attach
               </button>
+              <span v-if="draftStatus === 'saved'" class="draft-indicator">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Draft saved
+              </span>
+              <span v-else-if="draftStatus === 'saving'" class="draft-indicator saving">
+                Saving...
+              </span>
             </div>
           </div>
         </Transition>
@@ -464,6 +574,67 @@ function createToastContainer(): HTMLElement {
   color: var(--c-t0);
 }
 .compose-attach svg { width: 14px; height: 14px; }
+
+/* 草稿恢复 banner */
+.draft-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  background: rgba(91, 91, 214, 0.06);
+  border-bottom: 1px solid rgba(91, 91, 214, 0.12);
+  font-size: 12px;
+  color: var(--c-t2);
+}
+.draft-banner span {
+  flex: 1;
+}
+.draft-restore-btn,
+.draft-discard-btn {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: none;
+  font-size: 11.5px;
+  font-weight: 520;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: all 0.1s;
+}
+.draft-restore-btn {
+  background: var(--c-primary-soft);
+  color: var(--c-primary-text);
+}
+.draft-restore-btn:hover {
+  filter: brightness(1.1);
+}
+.draft-discard-btn {
+  background: transparent;
+  color: var(--c-t3);
+}
+.draft-discard-btn:hover {
+  color: var(--c-t0);
+  background: var(--c-hover);
+}
+
+/* 草稿保存状态指示器 */
+.draft-indicator {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--c-t3);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  user-select: none;
+}
+.draft-indicator svg {
+  width: 12px;
+  height: 12px;
+  color: var(--c-success);
+}
+.draft-indicator.saving {
+  opacity: 0.6;
+}
 
 .compose-body.drag-over {
   background: rgba(91, 91, 214, 0.04);

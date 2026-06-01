@@ -20,6 +20,7 @@ export const useUiStore = defineStore('ui', () => {
   const composePrefill = ref<ComposePrefill | null>(null)
   const commandPaletteOpen = ref(false)
   const profileDropdownOpen = ref(false)
+  const shortcutsHelpOpen = ref(false)
 
   function applyTheme() {
     document.documentElement.dataset['theme'] = theme.value
@@ -60,11 +61,16 @@ export const useUiStore = defineStore('ui', () => {
     profileDropdownOpen.value = !profileDropdownOpen.value
   }
 
+  function toggleShortcutsHelp() {
+    shortcutsHelpOpen.value = !shortcutsHelpOpen.value
+  }
+
   function closeAllOverlays() {
     composeOpen.value = false
     composePrefill.value = null
     commandPaletteOpen.value = false
     profileDropdownOpen.value = false
+    shortcutsHelpOpen.value = false
   }
 
   watch(theme, (val) => {
@@ -87,12 +93,14 @@ export const useUiStore = defineStore('ui', () => {
     composePrefill,
     commandPaletteOpen,
     profileDropdownOpen,
+    shortcutsHelpOpen,
     toggleTheme,
     toggleNavMode,
     toggleCompose,
     openComposeWith,
     toggleCommandPalette,
     toggleProfileDropdown,
+    toggleShortcutsHelp,
     closeAllOverlays,
   }
 })
