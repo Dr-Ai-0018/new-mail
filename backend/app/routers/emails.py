@@ -39,14 +39,26 @@ async def list_mailboxes(
 
 @router.get("/list", response_model=EmailListResponse)
 async def list_emails(
-    mailbox_id: str,
+    mailbox_id: str | None = None,
     limit: int = Query(default=50, le=100),
     position: int = Query(default=0, ge=0),
+    flagged: bool | None = Query(default=None),
+    unread: bool | None = Query(default=None),
+    has_attachment: bool | None = Query(default=None, alias="hasAttachment"),
     jmap: JMAPClient = Depends(get_jmap_client),
     _: None = rate_limit("emails-list", 60, 60, scope="user"),
 ):
     """获取邮件列表"""
-    return await jmap.query_emails(mailbox_id=mailbox_id, limit=limit, position=position)
+    if mailbox_id is None and flagged is None and unread is None and has_attachment is None:
+        raise HTTPException(status_code=400, detail="At least one filter is required")
+    return await jmap.query_emails(
+        mailbox_id=mailbox_id,
+        limit=limit,
+        position=position,
+        flagged=flagged,
+        unread=unread,
+        has_attachment=has_attachment,
+    )
 
 
 @router.get("/identities", response_model=IdentityListResponse)
@@ -222,6 +234,36 @@ async def mark_unread(
 ):
     """标记未读"""
     return await jmap.update_email(email_id, {"keywords/$seen": None})
+
+
+@router.patch("/{email_id}/star", response_model=JmapRawResponse)
+async def star_email(
+    email_id: str,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-star", 60, 60, scope="user"),
+):
+    """收藏邮件"""
+    return await jmap.set_flagged(email_id, flagged=True)
+
+
+@router.patch("/{email_id}/unstar", response_model=JmapRawResponse)
+async def unstar_email(
+    email_id: str,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-unstar", 60, 60, scope="user"),
+):
+    """取消收藏邮件"""
+    return await jmap.set_flagged(email_id, flagged=False)
+
+
+@router.patch("/{email_id}/archive", response_model=JmapRawResponse)
+async def archive_email(
+    email_id: str,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-archive", 60, 60, scope="user"),
+):
+    """归档邮件"""
+    return await jmap.archive_email(email_id)
 
 
 @router.patch("/{email_id}/move", response_model=JmapRawResponse)

@@ -190,18 +190,43 @@ class JMAPClient:
 
     async def query_emails(
         self,
-        mailbox_id: str,
+        mailbox_id: str | None = None,
         limit: int = 50,
         position: int = 0,
         sort_desc: bool = True,
+        flagged: bool | None = None,
+        unread: bool | None = None,
+        has_attachment: bool | None = None,
     ) -> dict[str, Any]:
         """查询邮件列表"""
+        filter_conditions: list[dict[str, Any]] = []
+        if mailbox_id:
+            filter_conditions.append({"inMailbox": mailbox_id})
+        if flagged is True:
+            filter_conditions.append({"hasKeyword": "$flagged"})
+        elif flagged is False:
+            filter_conditions.append({"notKeyword": "$flagged"})
+        if unread is True:
+            filter_conditions.append({"notKeyword": "$seen"})
+        elif unread is False:
+            filter_conditions.append({"hasKeyword": "$seen"})
+        if has_attachment is not None:
+            filter_conditions.append({"hasAttachment": has_attachment})
+
+        query_filter: dict[str, Any] | None
+        if len(filter_conditions) > 1:
+            query_filter = {"operator": "AND", "conditions": filter_conditions}
+        elif filter_conditions:
+            query_filter = filter_conditions[0]
+        else:
+            query_filter = None
+
         data = await self._call(
             ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
             [
                 ["Email/query", {
                     "accountId": self._account_id,
-                    "filter": {"inMailbox": mailbox_id},
+                    "filter": query_filter,
                     "sort": [{"property": "receivedAt", "isAscending": not sort_desc}],
                     "calculateTotal": True,
                     "limit": limit,
@@ -239,7 +264,7 @@ class JMAPClient:
                 "properties": [
                     "id", "threadId", "subject", "from", "to", "cc", "bcc",
                     "replyTo", "receivedAt", "sentAt", "preview", "keywords",
-                    "messageId", "inReplyTo", "references",
+                    "messageId", "inReplyTo", "references", "mailboxIds",
                     "hasAttachment", "size", "bodyStructure", "bodyValues",
                     "textBody", "htmlBody", "attachments",
                 ],
@@ -468,6 +493,36 @@ class JMAPClient:
             }, "0"]],
         )
         return data
+
+    async def set_flagged(self, email_id: str, flagged: bool) -> dict:
+        """标记或取消收藏邮件"""
+        return await self.update_email(email_id, {"keywords/$flagged": True if flagged else None})
+
+    async def archive_email(self, email_id: str) -> dict:
+        """移动邮件到归档文件夹"""
+        mailboxes = await self.get_mailboxes()
+        archive_id = None
+        for mailbox in mailboxes:
+            if mailbox.get("role") == "archive":
+                archive_id = mailbox["id"]
+                break
+        if not archive_id:
+            raise JMAPError(
+                "未找到归档文件夹",
+                detail={"available_roles": [mailbox.get("role") for mailbox in mailboxes]},
+            )
+
+        email = await self.get_email(email_id)
+        if not email:
+            raise JMAPError("邮件不存在", detail={"email_id": email_id}, status_code=404)
+
+        mailbox_ids: dict[str, bool] = email.get("mailboxIds") or {}
+        updates = {f"mailboxIds/{archive_id}": True}
+        for mailbox_id, enabled in mailbox_ids.items():
+            if enabled and mailbox_id != archive_id:
+                updates[f"mailboxIds/{mailbox_id}"] = None
+
+        return await self.update_email(email_id, updates)
 
     async def delete_email(self, email_id: str) -> dict:
         """永久删除邮件"""
