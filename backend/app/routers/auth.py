@@ -1,8 +1,9 @@
 """注册 / 登录 / 刷新 token"""
 
 import logging
+import time
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -203,7 +204,14 @@ async def refresh(
 
 
 @router.get("/me", response_model=UserResponse)
-async def me(user: User = Depends(get_current_user)):
+async def me(request: Request, user: User = Depends(get_current_user)):
+    request_started_at = getattr(request.state, "auth_started_at", None)
+    if request_started_at is not None:
+        logger.info(
+            "auth.me timing user_id=%s total_ms=%.2f",
+            user.id,
+            (time.perf_counter() - request_started_at) * 1000,
+        )
     return user
 
 
