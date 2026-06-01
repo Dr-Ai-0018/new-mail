@@ -12,10 +12,12 @@ from app.middleware.error_handler import register_exception_handlers
 from app.middleware.security_headers import register_security_headers_middleware
 from app.redis import close_redis, init_redis
 from app.routers import auth, emails, users
+from app.schema_guard import ensure_database_schema
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await ensure_database_schema()
     await init_redis()
     await init_http_client()
     yield
