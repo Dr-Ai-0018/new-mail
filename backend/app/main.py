@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import engine
+from app.http import close_http_client, init_http_client
 from app.middleware.error_handler import register_exception_handlers
 from app.middleware.security_headers import register_security_headers_middleware
 from app.redis import close_redis, init_redis
@@ -16,7 +17,9 @@ from app.routers import auth, emails
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_redis()
+    await init_http_client()
     yield
+    await close_http_client()
     await close_redis()
     await engine.dispose()
 

@@ -160,7 +160,7 @@ async def download_attachment(
 
     content_type = attachment.get("type") or "application/octet-stream"
     name = attachment.get("name") or "attachment.bin"
-    client, response = await jmap.download_blob(
+    response = await jmap.download_blob(
         blob_id=blob_id,
         name=name,
         content_type=content_type,
@@ -169,7 +169,6 @@ async def download_attachment(
 
     async def cleanup() -> None:
         await response.aclose()
-        await client.aclose()
 
     return StreamingResponse(
         response.aiter_bytes(),

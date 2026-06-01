@@ -1,31 +1,84 @@
 """JMAP 客户端 — 邮件收发操作"""
 
+import json
+import logging
 from typing import Any
 from urllib.parse import quote
 
 import httpx
+from redis.exceptions import RedisError
 
 from app.config import settings
 from app.exceptions import JMAPError, StalwartError
+from app.redis import get_redis
+
+logger = logging.getLogger(__name__)
+JMAP_SESSION_TTL_SECONDS = 300
 
 
 class JMAPClient:
     """每次操作用指定用户的凭据连接 Stalwart JMAP"""
 
-    def __init__(self, username: str, app_password: str):
+    def __init__(self, username: str, app_password: str, http_client: httpx.AsyncClient):
         self.base_url = settings.stalwart_url.rstrip("/")
+        self.username = username
         self.auth = (username, app_password)
+        self._http = http_client
         self._session: dict | None = None
         self._api_url: str | None = None
         self._account_id: str | None = None
         self._download_url: str | None = None
         self._upload_url: str | None = None
 
-    async def _ensure_session(self, client: httpx.AsyncClient) -> None:
-        if self._session:
+    @property
+    def _session_cache_key(self) -> str:
+        return f"jmap-session:{self.username}"
+
+    def _apply_session(self, session_data: dict[str, Any]) -> None:
+        self._session = session_data
+        self._api_url = session_data["apiUrl"]
+        primary_accounts = session_data.get("primaryAccounts", {})
+        self._account_id = (
+            primary_accounts.get("urn:ietf:params:jmap:mail")
+            or next(iter(session_data["accounts"].keys()))
+        )
+        self._download_url = session_data.get("downloadUrl")
+        self._upload_url = session_data.get("uploadUrl")
+
+    async def _load_cached_session(self) -> bool:
+        redis_client = get_redis()
+        if redis_client is None:
+            return False
+        try:
+            cached = await redis_client.get(self._session_cache_key)
+            if not cached:
+                return False
+            self._apply_session(json.loads(cached))
+            return True
+        except (RedisError, ValueError, KeyError, TypeError):
+            logger.exception("Failed to load cached JMAP session for %s", self.username)
+            return False
+
+    async def _store_session_cache(self, session_data: dict[str, Any]) -> None:
+        redis_client = get_redis()
+        if redis_client is None:
             return
         try:
-            r = await client.get(f"{self.base_url}/jmap/session")
+            await redis_client.setex(
+                self._session_cache_key,
+                JMAP_SESSION_TTL_SECONDS,
+                json.dumps(session_data),
+            )
+        except RedisError:
+            logger.exception("Failed to store cached JMAP session for %s", self.username)
+
+    async def _ensure_session(self) -> None:
+        if self._session:
+            return
+        if await self._load_cached_session():
+            return
+        try:
+            r = await self._http.get(f"{self.base_url}/jmap/session", auth=self.auth)
             r.raise_for_status()
         except httpx.TimeoutException as exc:
             raise StalwartError("邮件服务器连接超时") from exc
@@ -37,35 +90,32 @@ class JMAPClient:
                 detail={"upstream_status": exc.response.status_code},
             ) from exc
 
-        self._session = r.json()
-        self._api_url = self._session["apiUrl"]
-        self._account_id = next(iter(self._session["accounts"].keys()))
-        self._download_url = self._session.get("downloadUrl")
-        self._upload_url = self._session.get("uploadUrl")
+        session_data = r.json()
+        self._apply_session(session_data)
+        await self._store_session_cache(session_data)
 
     async def _call(self, using: list[str], method_calls: list) -> dict:
-        async with httpx.AsyncClient(auth=self.auth, timeout=30.0) as client:
-            await self._ensure_session(client)
-            payload = {
-                "using": using,
-                "methodCalls": self._hydrate_account_id(method_calls),
-            }
-            try:
-                r = await client.post(self._api_url, json=payload)
-                r.raise_for_status()
-            except httpx.TimeoutException as exc:
-                raise StalwartError("邮件服务器连接超时") from exc
-            except httpx.ConnectError as exc:
-                raise StalwartError("邮件服务器连接超时") from exc
-            except httpx.HTTPStatusError as exc:
-                raise JMAPError(
-                    "JMAP 请求失败",
-                    detail={"upstream_status": exc.response.status_code},
-                ) from exc
+        await self._ensure_session()
+        payload = {
+            "using": using,
+            "methodCalls": self._hydrate_account_id(method_calls),
+        }
+        try:
+            r = await self._http.post(self._api_url, json=payload, auth=self.auth)
+            r.raise_for_status()
+        except httpx.TimeoutException as exc:
+            raise StalwartError("邮件服务器连接超时") from exc
+        except httpx.ConnectError as exc:
+            raise StalwartError("邮件服务器连接超时") from exc
+        except httpx.HTTPStatusError as exc:
+            raise JMAPError(
+                "JMAP 请求失败",
+                detail={"upstream_status": exc.response.status_code},
+            ) from exc
 
-            data = r.json()
-            self._raise_for_method_errors(data)
-            return data
+        data = r.json()
+        self._raise_for_method_errors(data)
+        return data
 
     def _hydrate_account_id(self, value: Any) -> Any:
         if isinstance(value, dict):
@@ -354,45 +404,44 @@ class JMAPClient:
         content_type: str,
         content: bytes,
     ) -> dict[str, Any]:
-        async with httpx.AsyncClient(auth=self.auth, timeout=60.0) as client:
-            await self._ensure_session(client)
-            if not self._upload_url or not self._account_id:
-                raise JMAPError("JMAP 会话缺少上传地址")
-            safe_filename = self._sanitize_header_value(filename) or "attachment.bin"
-            upload_url = self._resolve_url_template(
-                self._upload_url,
-                accountId=self._account_id,
+        await self._ensure_session()
+        if not self._upload_url or not self._account_id:
+            raise JMAPError("JMAP 会话缺少上传地址")
+        safe_filename = self._sanitize_header_value(filename) or "attachment.bin"
+        upload_url = self._resolve_url_template(
+            self._upload_url,
+            accountId=self._account_id,
+        )
+        try:
+            response = await self._http.post(
+                upload_url,
+                content=content,
+                auth=self.auth,
+                headers={
+                    "Content-Type": content_type,
+                    "Content-Disposition": self.build_content_disposition(safe_filename),
+                },
             )
-            try:
-                response = await client.post(
-                    upload_url,
-                    content=content,
-                    headers={
-                        "Content-Type": content_type,
-                        "Content-Disposition": self.build_content_disposition(safe_filename),
-                    },
-                )
-                response.raise_for_status()
-            except httpx.TimeoutException as exc:
-                raise StalwartError("邮件服务器连接超时") from exc
-            except httpx.ConnectError as exc:
-                raise StalwartError("邮件服务器连接超时") from exc
-            except httpx.HTTPStatusError as exc:
-                raise JMAPError(
-                    "附件上传失败",
-                    detail={"upstream_status": exc.response.status_code},
-                ) from exc
-            return response.json()
+            response.raise_for_status()
+        except httpx.TimeoutException as exc:
+            raise StalwartError("邮件服务器连接超时") from exc
+        except httpx.ConnectError as exc:
+            raise StalwartError("邮件服务器连接超时") from exc
+        except httpx.HTTPStatusError as exc:
+            raise JMAPError(
+                "附件上传失败",
+                detail={"upstream_status": exc.response.status_code},
+            ) from exc
+        return response.json()
 
     async def download_blob(
         self,
         blob_id: str,
         name: str,
         content_type: str = "application/octet-stream",
-    ) -> tuple[httpx.AsyncClient, httpx.Response]:
-        client = httpx.AsyncClient(auth=self.auth, timeout=60.0)
+    ) -> httpx.Response:
         try:
-            await self._ensure_session(client)
+            await self._ensure_session()
             if not self._download_url or not self._account_id:
                 raise JMAPError("JMAP 会话缺少下载地址")
             download_url = self._resolve_url_template(
@@ -402,11 +451,11 @@ class JMAPClient:
                 type=content_type,
                 name=name,
             )
-            response = await client.get(download_url, follow_redirects=True)
+            request = self._http.build_request("GET", download_url, auth=self.auth)
+            response = await self._http.send(request, stream=True, follow_redirects=True)
             response.raise_for_status()
-            return client, response
+            return response
         except Exception:
-            await client.aclose()
             raise
 
     async def update_email(self, email_id: str, updates: dict) -> dict:
