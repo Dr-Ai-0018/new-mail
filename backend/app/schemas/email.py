@@ -1,8 +1,41 @@
 """邮件相关的请求/响应模型"""
 
+from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+def _contains_header_control_chars(value: str) -> bool:
+    return any(char in "\r\n" or ord(char) < 32 for char in value)
+
+
+def sanitize_attachment_name(value: str) -> str:
+    filename = Path(value).name.strip()
+    if not filename:
+        return "attachment.bin"
+    sanitized = "".join(
+        "_" if char in '<>:"/\\|?*' or ord(char) < 32 else char
+        for char in filename
+    )
+    return sanitized[:255] or "attachment.bin"
+
+
+ALLOWED_ATTACHMENT_TYPES = {
+    "application/pdf",
+    "application/zip",
+    "application/msword",
+    "application/vnd.ms-excel",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "image/gif",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "text/plain",
+}
 
 
 class EmailSchemaBase(BaseModel):
@@ -15,6 +48,13 @@ class EmailSchemaBase(BaseModel):
 class EmailRecipient(EmailSchemaBase):
     email: EmailStr
     name: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is not None and _contains_header_control_chars(value):
+            raise ValueError("收件人名称不能包含控制字符")
+        return value
 
 
 class EmailSummary(EmailSchemaBase):
@@ -94,6 +134,13 @@ class SendEmailRequest(EmailSchemaBase):
     in_reply_to_id: str | None = None
     attachments: list["EmailAttachmentUpload"] = Field(default_factory=list)
 
+    @field_validator("subject")
+    @classmethod
+    def validate_subject(cls, value: str) -> str:
+        if _contains_header_control_chars(value):
+            raise ValueError("邮件主题不能包含控制字符")
+        return value
+
 
 class SendEmailResponse(EmailSchemaBase):
     status: str
@@ -105,6 +152,18 @@ class EmailAttachmentUpload(EmailSchemaBase):
     name: str
     type: str = "application/octet-stream"
     size: int | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_attachment_name(cls, value: str) -> str:
+        return sanitize_attachment_name(value)
+
+    @field_validator("type")
+    @classmethod
+    def validate_attachment_type(cls, value: str) -> str:
+        if value not in ALLOWED_ATTACHMENT_TYPES:
+            raise ValueError("不支持的附件类型")
+        return value
 
 
 class AttachmentUploadResponse(EmailSchemaBase):

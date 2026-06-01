@@ -107,6 +107,20 @@ class JMAPClient:
     def account_id(self) -> str | None:
         return self._account_id
 
+    @staticmethod
+    def _sanitize_header_value(value: str) -> str:
+        return "".join(char for char in value if char not in "\r\n" and ord(char) >= 32)
+
+    @classmethod
+    def build_content_disposition(cls, filename: str) -> str:
+        sanitized = cls._sanitize_header_value(filename) or "attachment.bin"
+        ascii_fallback = sanitized.encode("ascii", "ignore").decode("ascii") or "attachment.bin"
+        ascii_fallback = ascii_fallback.replace("\\", "_").replace('"', "_")
+        return (
+            f'attachment; filename="{ascii_fallback}"; '
+            f"filename*=UTF-8''{quote(sanitized, safe='')}"
+        )
+
     def _resolve_url_template(self, template: str, **variables: str) -> str:
         url = template
         for key, value in variables.items():
@@ -344,6 +358,7 @@ class JMAPClient:
             await self._ensure_session(client)
             if not self._upload_url or not self._account_id:
                 raise JMAPError("JMAP 会话缺少上传地址")
+            safe_filename = self._sanitize_header_value(filename) or "attachment.bin"
             upload_url = self._resolve_url_template(
                 self._upload_url,
                 accountId=self._account_id,
@@ -354,7 +369,7 @@ class JMAPClient:
                     content=content,
                     headers={
                         "Content-Type": content_type,
-                        "Content-Disposition": f'attachment; filename="{filename}"',
+                        "Content-Disposition": self.build_content_disposition(safe_filename),
                     },
                 )
                 response.raise_for_status()

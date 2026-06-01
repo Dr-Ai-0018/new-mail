@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from app.deps import get_jmap_client
 from app.middleware.rate_limit import rate_limit
 from app.schemas.email import (
+    ALLOWED_ATTACHMENT_TYPES,
     AttachmentUploadResponse,
     EmailDetailResponse,
     EmailListResponse,
@@ -17,10 +18,13 @@ from app.schemas.email import (
     MailboxListResponse,
     SendEmailRequest,
     SendEmailResponse,
+    sanitize_attachment_name,
 )
 from app.services.jmap_client import JMAPClient
 
 router = APIRouter(prefix="/emails", tags=["emails"])
+UPLOAD_CHUNK_SIZE = 1024 * 1024
+MAX_ATTACHMENT_SIZE = 25 * 1024 * 1024
 
 
 @router.get("/mailboxes", response_model=MailboxListResponse)
@@ -108,18 +112,30 @@ async def upload_attachment(
     _: None = rate_limit("emails-attachments-upload", 20, 60, scope="user"),
 ):
     """上传附件到 JMAP blob 存储"""
-    content = await file.read()
-    content_type = file.content_type or "application/octet-stream"
+    content_type = file.content_type or ""
+    if content_type not in ALLOWED_ATTACHMENT_TYPES:
+        raise HTTPException(status_code=415, detail="不支持的附件类型")
+
+    buffer = bytearray()
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_SIZE)
+        if not chunk:
+            break
+        buffer.extend(chunk)
+        if len(buffer) > MAX_ATTACHMENT_SIZE:
+            raise HTTPException(status_code=413, detail="附件不能超过 25MB")
+
+    filename = sanitize_attachment_name(file.filename or "attachment.bin")
     result = await jmap.upload_blob(
-        filename=file.filename or "attachment.bin",
+        filename=filename,
         content_type=content_type,
-        content=content,
+        content=bytes(buffer),
     )
     return {
         "blobId": result["blobId"],
         "type": result["type"],
         "size": result["size"],
-        "name": file.filename or "attachment.bin",
+        "name": filename,
     }
 
 
@@ -149,7 +165,7 @@ async def download_attachment(
         name=name,
         content_type=content_type,
     )
-    filename = Path(name).name or "attachment.bin"
+    filename = sanitize_attachment_name(Path(name).name or "attachment.bin")
 
     async def cleanup() -> None:
         await response.aclose()
@@ -159,7 +175,7 @@ async def download_attachment(
         response.aiter_bytes(),
         media_type=response.headers.get("Content-Type", content_type),
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": jmap.build_content_disposition(filename),
         },
         background=BackgroundTask(cleanup),
     )

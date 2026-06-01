@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import engine
 from app.middleware.error_handler import register_exception_handlers
+from app.middleware.security_headers import register_security_headers_middleware
 from app.redis import close_redis, init_redis
 from app.routers import auth, emails
 
@@ -36,6 +37,7 @@ app.add_middleware(
 )
 
 # 路由
+register_security_headers_middleware(app)
 register_exception_handlers(app)
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(emails.router, prefix="/api/v1")
