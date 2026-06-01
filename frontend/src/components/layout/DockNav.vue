@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref } from 'vue'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
 import {
@@ -93,20 +93,12 @@ function handleMouseLeave() {
   })
 }
 
-onMounted(() => {
-  dockRef.value?.addEventListener('mousemove', handleMouseMove)
-  dockRef.value?.addEventListener('mouseleave', handleMouseLeave)
-})
-
-onUnmounted(() => {
-  dockRef.value?.removeEventListener('mousemove', handleMouseMove)
-  dockRef.value?.removeEventListener('mouseleave', handleMouseLeave)
-})
+// 事件通过模板 @mousemove / @mouseleave 绑定，无需手动挂载
 </script>
 
 <template>
   <div v-if="ui.navMode === 'dock'" class="dock-wrap">
-    <div ref="dockRef" class="dock">
+    <div ref="dockRef" class="dock" @mousemove="handleMouseMove" @mouseleave="handleMouseLeave">
       <div
         v-for="item in navItems"
         :key="item.key"
