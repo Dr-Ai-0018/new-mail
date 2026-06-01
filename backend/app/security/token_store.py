@@ -27,10 +27,10 @@ async def store_refresh_token(user_id: int, token: str) -> None:
     if not jti:
         return
     try:
-        await redis_client.setex(
+        await redis_client.set(
             f"refresh:{user_id}:{jti}",
-            settings.refresh_token_ttl_seconds,
             token,
+            ex=settings.refresh_token_ttl_seconds,
         )
     except RedisError as exc:
         logger.exception("Failed to store refresh token for user %s", user_id)

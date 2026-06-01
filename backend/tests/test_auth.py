@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+from fastapi import HTTPException
 import pytest
+from sqlalchemy import select
 
+from app.exceptions import StalwartError
+from app.models.user import User
 from app.routers import auth as auth_router
+from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest
+from app.security.jwt import create_refresh_token
 
 
 @pytest.mark.asyncio
@@ -24,6 +30,31 @@ async def test_register_success(client, monkeypatch):
     data = response.json()
     assert data["access_token"]
     assert data["refresh_token"]
+
+
+@pytest.mark.asyncio
+async def test_register_handles_stalwart_failures(client, monkeypatch):
+    async def fail_with_stalwart(username: str, display_name: str) -> str:
+        raise StalwartError("boom")
+
+    async def fail_with_generic(username: str, display_name: str) -> str:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fail_with_stalwart)
+    stale = await client.post("/api/v1/auth/register", json={
+        "username": "staleuser",
+        "password": "StrongPass1",
+        "display_name": "Stale User",
+    })
+    assert stale.status_code == 502
+
+    monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fail_with_generic)
+    generic = await client.post("/api/v1/auth/register", json={
+        "username": "genericuser",
+        "password": "StrongPass1",
+        "display_name": "Generic User",
+    })
+    assert generic.status_code == 500
 
 
 @pytest.mark.asyncio
@@ -81,6 +112,20 @@ async def test_login_success_wrong_password_and_missing_user(client, user):
 
 
 @pytest.mark.asyncio
+async def test_login_rejects_disabled_account(client, session_factory, user):
+    async with session_factory() as session:
+        db_user = await session.get(type(user), user.id)
+        db_user.is_active = False
+        await session.commit()
+
+    disabled = await client.post("/api/v1/auth/login", json={
+        "username": user.username,
+        "password": "StrongPass1",
+    })
+    assert disabled.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_refresh_success_and_invalid_refresh_token(client, user):
     login = await client.post("/api/v1/auth/login", json={
         "username": user.username,
@@ -94,6 +139,9 @@ async def test_refresh_success_and_invalid_refresh_token(client, user):
 
     invalid = await client.post("/api/v1/auth/refresh", json={"refresh_token": "not-a-token"})
     assert invalid.status_code == 401
+
+    wrong_type = await client.post("/api/v1/auth/refresh", json={"refresh_token": login.json()["access_token"]})
+    assert wrong_type.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -128,3 +176,85 @@ async def test_logout_revokes_refresh_token(client, user):
 
     refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": payload["refresh_token"]})
     assert refreshed.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_register_function_rolls_back_and_cleans_up(session_factory, monkeypatch):
+    async with session_factory() as session:
+        async def fake_create_account(username: str, display_name: str) -> str:
+            return "generated-app-password"
+
+        cleanup_calls: list[str] = []
+
+        async def fake_delete_account(username: str) -> None:
+            cleanup_calls.append(username)
+
+        async def failing_commit():
+            raise RuntimeError("db write failed")
+
+        monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fake_create_account)
+        monkeypatch.setattr(auth_router.stalwart_admin, "delete_account", fake_delete_account)
+        monkeypatch.setattr(session, "commit", failing_commit)
+
+        with pytest.raises(HTTPException) as exc:
+            await auth_router.register(
+                RegisterRequest(username="rollback", password="StrongPass1", display_name="Rollback User"),
+                db=session,
+                _=None,
+            )
+        assert exc.value.status_code == 500
+        assert cleanup_calls == ["rollback"]
+
+
+@pytest.mark.asyncio
+async def test_login_and_refresh_functions_cover_remaining_branches(session_factory, user, monkeypatch):
+    async with session_factory() as session:
+        login_response = await auth_router.login(
+            LoginRequest(username=user.username, password="StrongPass1"),
+            db=session,
+            _=None,
+        )
+        assert login_response.access_token
+        assert login_response.refresh_token
+
+        db_user = (await session.execute(select(User).where(User.id == user.id))).scalar_one()
+        db_user.is_active = False
+        await session.commit()
+
+        with pytest.raises(HTTPException) as disabled:
+            await auth_router.login(
+                LoginRequest(username=user.username, password="StrongPass1"),
+                db=session,
+                _=None,
+            )
+        assert disabled.value.status_code == 403
+
+        db_user.is_active = True
+        db_user.token_version += 1
+        await session.commit()
+        revoked_token = create_refresh_token(user.id, token_version=0)
+
+        async def fake_exists_true(user_id, token):
+            return True
+
+        monkeypatch.setattr(auth_router, "refresh_token_exists", fake_exists_true)
+        with pytest.raises(HTTPException) as revoked:
+            await auth_router.refresh(
+                RefreshRequest(refresh_token=revoked_token),
+                db=session,
+                _=None,
+            )
+        assert revoked.value.status_code == 401
+
+        fresh_token = create_refresh_token(user.id, token_version=db_user.token_version)
+        async def fake_exists_false(user_id, token):
+            return False
+
+        monkeypatch.setattr(auth_router, "refresh_token_exists", fake_exists_false)
+        with pytest.raises(HTTPException) as missing:
+            await auth_router.refresh(
+                RefreshRequest(refresh_token=fresh_token),
+                db=session,
+                _=None,
+            )
+        assert missing.value.status_code == 401

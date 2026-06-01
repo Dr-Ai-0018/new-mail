@@ -72,10 +72,10 @@ class JMAPClient:
         if redis_client is None:
             return
         try:
-            await redis_client.setex(
+            await redis_client.set(
                 self._session_cache_key,
-                JMAP_SESSION_TTL_SECONDS,
                 json.dumps(session_data),
+                ex=JMAP_SESSION_TTL_SECONDS,
             )
         except RedisError:
             logger.exception("Failed to store cached JMAP session for %s", self.username)

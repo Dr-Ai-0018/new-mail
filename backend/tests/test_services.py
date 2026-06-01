@@ -8,7 +8,7 @@ import pytest
 
 from app import http as http_module
 from app import redis as redis_module
-from app.exceptions import JMAPError
+from app.exceptions import JMAPError, StalwartError
 from app.schema_guard import BASELINE_REVISION, ensure_database_schema
 from app.services.jmap_client import JMAPClient
 from app.services.stalwart_admin import StalwartAdminClient
@@ -246,6 +246,73 @@ async def test_jmap_filter_rule_roundtrip_and_validation():
 
 
 @pytest.mark.asyncio
+async def test_jmap_client_error_paths(monkeypatch, fake_redis):
+    client = JMAPClient("user", "pwd", FakeHTTP())
+
+    await fake_redis.set(client._session_cache_key, "not-json")
+    assert await client._load_cached_session() is False
+    await fake_redis.delete(client._session_cache_key)
+
+    request = httpx.Request("GET", "https://mail.test/jmap/session")
+    timeout = httpx.TimeoutException("boom", request=request)
+    connect = httpx.ConnectError("boom", request=request)
+    status_error = httpx.HTTPStatusError(
+        "boom",
+        request=request,
+        response=httpx.Response(502, request=request),
+    )
+
+    class RaisingHTTP:
+        async def get(self, url, auth=None):
+            raise timeout
+
+    client_timeout = JMAPClient("user", "pwd", RaisingHTTP())
+    with pytest.raises(StalwartError):
+        await client_timeout._ensure_session()
+
+    class RaisingPostHTTP(FakeHTTP):
+        async def post(self, url, json=None, auth=None, content=None, headers=None):
+            raise connect
+
+    client_connect = JMAPClient("user", "pwd", RaisingPostHTTP())
+    client_connect._api_url = "https://mail.test/jmap/api"
+    client_connect._session = {}
+    with pytest.raises(StalwartError):
+        await client_connect._call(["urn:ietf:params:jmap:mail"], [])
+
+    class StatusHTTP(FakeHTTP):
+        async def get(self, url, auth=None):
+            raise status_error
+
+    client_status = JMAPClient("user", "pwd", StatusHTTP())
+    async def always_miss_cache():
+        return False
+
+    client_status._load_cached_session = always_miss_cache
+    with pytest.raises(JMAPError):
+        await client_status._ensure_session()
+
+    with pytest.raises(JMAPError):
+        client._raise_for_method_errors({"methodResponses": [["error", {"type": "serverFail"}, "0"]]})
+    with pytest.raises(JMAPError):
+        client._raise_for_method_errors({"methodResponses": [["Email/set", {"notUpdated": {"e1": {"type": "forbidden"}}}, "0"]]})
+
+    summary = client._summarize_set_result({
+        "methodResponses": [["Email/set", {
+            "updated": {"e1": None},
+            "destroyed": ["e2"],
+            "notUpdated": {"e3": {"type": "forbidden"}},
+            "notDestroyed": {"e4": {"type": "serverFail"}},
+        }, "0"]],
+    })
+    assert summary == {
+        "success": 2,
+        "failed": 2,
+        "errors": ["e3: forbidden", "e4: serverFail"],
+    }
+
+
+@pytest.mark.asyncio
 async def test_stalwart_admin_methods(monkeypatch):
     client = StalwartAdminClient()
     fake_context = FakeAdminClientContext([
@@ -304,6 +371,30 @@ async def test_schema_guard_bootstrap_and_upgrade(monkeypatch):
 
     await ensure_database_schema()
     assert commands == ["run", "run"]
+
+
+@pytest.mark.asyncio
+async def test_schema_guard_noop_and_fail_fast(monkeypatch):
+    import app.schema_guard as schema_guard
+
+    monkeypatch.setattr(schema_guard, "_inspect_schema_state", lambda: asyncio.sleep(0, result=(set(), "20260601_02")))
+    monkeypatch.setattr(schema_guard, "_alembic_config", lambda: object())
+    monkeypatch.setattr(
+        schema_guard.ScriptDirectory,
+        "from_config",
+        lambda config: SimpleNamespace(get_current_head=lambda: "20260601_02"),
+    )
+    await ensure_database_schema()
+
+    original_debug = schema_guard.settings.debug
+    original_auto = schema_guard.settings.auto_migrate_on_startup
+    schema_guard.settings.debug = True
+    schema_guard.settings.auto_migrate_on_startup = False
+    monkeypatch.setattr(schema_guard, "_inspect_schema_state", lambda: asyncio.sleep(0, result=(set(), "20260531_01")))
+    with pytest.raises(RuntimeError):
+        await ensure_database_schema()
+    schema_guard.settings.debug = original_debug
+    schema_guard.settings.auto_migrate_on_startup = original_auto
 
 
 @pytest.mark.asyncio
