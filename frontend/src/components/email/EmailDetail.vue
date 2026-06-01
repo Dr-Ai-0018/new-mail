@@ -8,6 +8,26 @@ import { getAttachmentUrl } from '@/api/emails'
 const emailStore = useEmailStore()
 const ui = useUiStore()
 
+// DOMPurify 全局 hook —— 只注册一次，阻止外部图片 & javascript: 链接
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'IMG') {
+    const src = node.getAttribute('src') || ''
+    // 只保留 data: URI 和 cid: 引用，阻止 HTTP(S) tracking pixel
+    if (src && !src.startsWith('data:') && !src.startsWith('cid:')) {
+      node.setAttribute('data-blocked-src', src)
+      node.removeAttribute('src')
+      node.setAttribute('alt', `[External image: ${node.getAttribute('alt') || 'blocked'}]`)
+      node.setAttribute('title', 'External images blocked for privacy')
+    }
+  }
+  if (node.tagName === 'A') {
+    const href = node.getAttribute('href') || ''
+    if (href.trim().toLowerCase().startsWith('javascript:')) {
+      node.removeAttribute('href')
+    }
+  }
+})
+
 const email = computed(() => emailStore.selectedEmail)
 
 const senderName = computed(() => {
@@ -72,10 +92,20 @@ const sanitizedBodyHtml = computed(() => {
 
   if (!raw) return ''
 
+  // 安全加固配置：
+  // - FORBID_TAGS: 阻止 style/meta/base/link/svg/math 等（CSS exfiltration / URL 劫持 / SVG XSS）
+  // - FORBID_ATTR: id/name（DOM Clobbering）、style（CSS url() 外泄）
+  //   DOMPurify 默认已剥离全部 on* 事件属性，无需显式列出
+  // - afterSanitizeAttributes hook（模块顶部注册）阻止外部图片 tracking pixel
   return DOMPurify.sanitize(raw, {
-    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form'],
-    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover'],
+    FORBID_TAGS: [
+      'script', 'iframe', 'object', 'embed', 'form',
+      'style', 'meta', 'base', 'link', 'svg', 'math',
+      'noscript', 'template', 'input', 'select', 'textarea', 'button',
+    ],
+    FORBID_ATTR: ['id', 'name', 'style'],
     ADD_ATTR: ['target', 'rel'],
+    ALLOW_DATA_ATTR: false,
   })
 })
 

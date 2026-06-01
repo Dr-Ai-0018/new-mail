@@ -141,15 +141,24 @@ function showToast(message: string) {
 
   const toast = document.createElement('div')
   toast.className = 'toast'
-  toast.innerHTML = `
-    <div class="toast-icon success">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
-        <polyline points="20 6 9 17 4 12"/>
-      </svg>
-    </div>
-    <span>${message}</span>
-    <div class="toast-progress"><div class="toast-progress-bar"></div></div>
-  `
+
+  // 安全构建 DOM，避免 innerHTML XSS
+  const icon = document.createElement('div')
+  icon.className = 'toast-icon success'
+  icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>'
+
+  const span = document.createElement('span')
+  span.textContent = message
+
+  const progress = document.createElement('div')
+  progress.className = 'toast-progress'
+  const bar = document.createElement('div')
+  bar.className = 'toast-progress-bar'
+  progress.appendChild(bar)
+
+  toast.appendChild(icon)
+  toast.appendChild(span)
+  toast.appendChild(progress)
   container.appendChild(toast)
   setTimeout(() => {
     toast.classList.add('hide')
