@@ -1,10 +1,15 @@
 """邮件操作路由"""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from starlette.background import BackgroundTask
+from fastapi.responses import StreamingResponse
 
 from app.deps import get_jmap_client
 from app.middleware.rate_limit import rate_limit
 from app.schemas.email import (
+    AttachmentUploadResponse,
     EmailDetailResponse,
     EmailListResponse,
     IdentityListResponse,
@@ -84,11 +89,80 @@ async def send_email(
         html_body=req.html_body,
         in_reply_to=in_reply_to,
         references=references,
+        attachments=[attachment.model_dump(by_alias=True, exclude_none=True) for attachment in req.attachments],
     )
     return {
         "status": "sent",
         "email_id": jmap.extract_sent_email_id(result),
     }
+
+
+@router.post(
+    "/attachments/upload",
+    response_model=AttachmentUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_attachment(
+    file: UploadFile = File(...),
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-attachments-upload", 20, 60, scope="user"),
+):
+    """上传附件到 JMAP blob 存储"""
+    content = await file.read()
+    content_type = file.content_type or "application/octet-stream"
+    result = await jmap.upload_blob(
+        filename=file.filename or "attachment.bin",
+        content_type=content_type,
+        content=content,
+    )
+    return {
+        "blobId": result["blobId"],
+        "type": result["type"],
+        "size": result["size"],
+        "name": file.filename or "attachment.bin",
+    }
+
+
+@router.get("/{email_id}/attachments/{blob_id}")
+async def download_attachment(
+    email_id: str,
+    blob_id: str,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-attachments-download", 60, 60, scope="user"),
+):
+    """下载附件 blob"""
+    email = await jmap.get_email(email_id)
+    if not email:
+        raise HTTPException(status_code=404, detail="Email not found")
+
+    attachment = next(
+        (item for item in email.get("attachments", []) if item.get("blobId") == blob_id),
+        None,
+    )
+    if not attachment:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+
+    content_type = attachment.get("type") or "application/octet-stream"
+    name = attachment.get("name") or "attachment.bin"
+    client, response = await jmap.download_blob(
+        blob_id=blob_id,
+        name=name,
+        content_type=content_type,
+    )
+    filename = Path(name).name or "attachment.bin"
+
+    async def cleanup() -> None:
+        await response.aclose()
+        await client.aclose()
+
+    return StreamingResponse(
+        response.aiter_bytes(),
+        media_type=response.headers.get("Content-Type", content_type),
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+        background=BackgroundTask(cleanup),
+    )
 
 
 @router.get("/{email_id}", response_model=EmailDetailResponse)

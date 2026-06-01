@@ -1,6 +1,7 @@
 """JMAP 客户端 — 邮件收发操作"""
 
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -17,6 +18,8 @@ class JMAPClient:
         self._session: dict | None = None
         self._api_url: str | None = None
         self._account_id: str | None = None
+        self._download_url: str | None = None
+        self._upload_url: str | None = None
 
     async def _ensure_session(self, client: httpx.AsyncClient) -> None:
         if self._session:
@@ -37,6 +40,8 @@ class JMAPClient:
         self._session = r.json()
         self._api_url = self._session["apiUrl"]
         self._account_id = next(iter(self._session["accounts"].keys()))
+        self._download_url = self._session.get("downloadUrl")
+        self._upload_url = self._session.get("uploadUrl")
 
     async def _call(self, using: list[str], method_calls: list) -> dict:
         async with httpx.AsyncClient(auth=self.auth, timeout=30.0) as client:
@@ -101,6 +106,12 @@ class JMAPClient:
     @property
     def account_id(self) -> str | None:
         return self._account_id
+
+    def _resolve_url_template(self, template: str, **variables: str) -> str:
+        url = template
+        for key, value in variables.items():
+            url = url.replace(f"{{{key}}}", quote(value, safe=""))
+        return url
 
     async def get_mailboxes(self) -> list[dict]:
         """获取邮箱文件夹列表"""
@@ -189,6 +200,7 @@ class JMAPClient:
         html_body: str = "",
         in_reply_to: list[str] | None = None,
         references: list[str] | None = None,
+        attachments: list[dict] | None = None,
     ) -> dict:
         """发送邮件"""
         # 先获取 Sent 文件夹 ID
@@ -205,18 +217,30 @@ class JMAPClient:
             )
 
         body_values = {}
-
-        if html_body:
-            body_values["html"] = {"value": html_body}
-        if text_body:
-            body_values["text"] = {"value": text_body}
+        body_structure = None
+        if attachments:
+            body_structure = self._build_body_structure(
+                text_body=text_body,
+                html_body=html_body,
+                attachments=attachments,
+                body_values=body_values,
+            )
+        else:
+            if html_body:
+                body_values["html"] = {"value": html_body}
+            if text_body:
+                body_values["text"] = {"value": text_body}
 
         email_obj = {
             "from": [{"email": from_email}],
             "to": to,
             "subject": subject,
-            "bodyValues": body_values,
         }
+        if body_structure:
+            email_obj["bodyStructure"] = body_structure
+            email_obj["bodyValues"] = body_values
+        else:
+            email_obj["bodyValues"] = body_values
         if cc:
             email_obj["cc"] = cc
         if bcc:
@@ -229,11 +253,11 @@ class JMAPClient:
         # mailboxIds 必填
         email_obj["mailboxIds"] = {sent_id: True}
 
-        if html_body:
+        if not body_structure and html_body:
             email_obj["htmlBody"] = [{"partId": "html", "type": "text/html"}]
             if text_body:
                 email_obj["textBody"] = [{"partId": "text", "type": "text/plain"}]
-        elif text_body:
+        elif not body_structure and text_body:
             email_obj["textBody"] = [{"partId": "text", "type": "text/plain"}]
 
         data = await self._call(
@@ -259,6 +283,116 @@ class JMAPClient:
             ],
         )
         return data
+
+    def _build_body_structure(
+        self,
+        text_body: str,
+        html_body: str,
+        attachments: list[dict],
+        body_values: dict[str, dict[str, str]],
+    ) -> dict[str, Any]:
+        part_counter = 0
+
+        def next_part_id(prefix: str) -> str:
+            nonlocal part_counter
+            part_counter += 1
+            return f"{prefix}{part_counter}"
+
+        body_parts: list[dict[str, Any]] = []
+        if text_body:
+            text_part_id = next_part_id("text")
+            body_values[text_part_id] = {"value": text_body}
+            body_parts.append({"partId": text_part_id, "type": "text/plain"})
+        if html_body:
+            html_part_id = next_part_id("html")
+            body_values[html_part_id] = {"value": html_body}
+            body_parts.append({"partId": html_part_id, "type": "text/html"})
+
+        if len(body_parts) > 1:
+            inline_body: dict[str, Any] = {
+                "type": "multipart/alternative",
+                "subParts": body_parts,
+            }
+        elif body_parts:
+            inline_body = body_parts[0]
+        else:
+            empty_part_id = next_part_id("text")
+            body_values[empty_part_id] = {"value": ""}
+            inline_body = {"partId": empty_part_id, "type": "text/plain"}
+
+        attachment_parts = [{
+            "blobId": attachment["blobId"],
+            "type": attachment.get("type") or "application/octet-stream",
+            "name": attachment["name"],
+            "disposition": "attachment",
+        } for attachment in attachments]
+
+        if attachment_parts:
+            return {
+                "type": "multipart/mixed",
+                "subParts": [inline_body, *attachment_parts],
+            }
+        return inline_body
+
+    async def upload_blob(
+        self,
+        filename: str,
+        content_type: str,
+        content: bytes,
+    ) -> dict[str, Any]:
+        async with httpx.AsyncClient(auth=self.auth, timeout=60.0) as client:
+            await self._ensure_session(client)
+            if not self._upload_url or not self._account_id:
+                raise JMAPError("JMAP 会话缺少上传地址")
+            upload_url = self._resolve_url_template(
+                self._upload_url,
+                accountId=self._account_id,
+            )
+            try:
+                response = await client.post(
+                    upload_url,
+                    content=content,
+                    headers={
+                        "Content-Type": content_type,
+                        "Content-Disposition": f'attachment; filename="{filename}"',
+                    },
+                )
+                response.raise_for_status()
+            except httpx.TimeoutException as exc:
+                raise StalwartError("邮件服务器连接超时") from exc
+            except httpx.ConnectError as exc:
+                raise StalwartError("邮件服务器连接超时") from exc
+            except httpx.HTTPStatusError as exc:
+                raise JMAPError(
+                    "附件上传失败",
+                    detail={"upstream_status": exc.response.status_code},
+                ) from exc
+            return response.json()
+
+    async def download_blob(
+        self,
+        blob_id: str,
+        name: str,
+        content_type: str = "application/octet-stream",
+    ) -> tuple[httpx.AsyncClient, httpx.Response]:
+        client = httpx.AsyncClient(auth=self.auth, timeout=60.0)
+        try:
+            await self._ensure_session(client)
+            if not self._download_url or not self._account_id:
+                raise JMAPError("JMAP 会话缺少下载地址")
+            download_url = self._resolve_url_template(
+                self._download_url,
+                accountId=self._account_id,
+                blobId=blob_id,
+                type=content_type,
+                name=name,
+            )
+            response = await client.get(download_url, follow_redirects=True)
+            response.raise_for_status()
+            return client, response
+        except Exception:
+            await client.aclose()
+            raise
 
     async def update_email(self, email_id: str, updates: dict) -> dict:
         """更新邮件属性（标记已读、移动等）"""

@@ -92,11 +92,26 @@ class SendEmailRequest(EmailSchemaBase):
     text_body: str = ""
     html_body: str = ""
     in_reply_to_id: str | None = None
+    attachments: list["EmailAttachmentUpload"] = Field(default_factory=list)
 
 
 class SendEmailResponse(EmailSchemaBase):
     status: str
     email_id: str | None = None
+
+
+class EmailAttachmentUpload(EmailSchemaBase):
+    blob_id: str = Field(alias="blobId")
+    name: str
+    type: str = "application/octet-stream"
+    size: int | None = None
+
+
+class AttachmentUploadResponse(EmailSchemaBase):
+    blob_id: str = Field(alias="blobId")
+    type: str
+    size: int
+    name: str
 
 
 class JmapRawResponse(EmailSchemaBase):
