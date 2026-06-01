@@ -198,6 +198,26 @@ function downloadAttachment(blobId: string) {
     })
 }
 
+function getThreadInitials(te: { from?: Array<{ name?: string; email?: string }> }): string {
+  const name = te.from?.[0]?.name || te.from?.[0]?.email || '??'
+  const parts = name.split(/\s+/)
+  if (parts.length >= 2 && parts[0] && parts[1]) {
+    return (parts[0][0]! + parts[1][0]!).toUpperCase()
+  }
+  return name.slice(0, 2).toUpperCase()
+}
+
+function formatThreadDate(dateStr?: string | null): string {
+  if (!dateStr) return ''
+  const date = new Date(dateStr)
+  const now = new Date()
+  const diffMs = now.getTime() - date.getTime()
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
+  if (diffDays === 0) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  if (diffDays < 7) return date.toLocaleDateString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+}
+
 function getFileIcon(type: string | null | undefined): string {
   if (!type) return 'file'
   if (type.startsWith('image/')) return 'image'
@@ -301,6 +321,34 @@ function getFileIcon(type: string | null | undefined): string {
     </div>
 
     <div class="rd-body" v-html="sanitizedBodyHtml" />
+
+    <!-- 线程视图 -->
+    <div v-if="emailStore.threadEmails.length > 1" class="rd-thread">
+      <div class="rd-thread-header">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+        <span>{{ emailStore.threadEmails.length }} messages in this conversation</span>
+      </div>
+      <div
+        v-for="te in emailStore.threadEmails"
+        :key="te.id"
+        class="rd-thread-item"
+        :class="{ current: te.id === email?.id }"
+        @click="te.id !== email?.id && emailStore.fetchEmailDetail(te.id)"
+      >
+        <div class="rd-thread-avatar">
+          {{ getThreadInitials(te) }}
+        </div>
+        <div class="rd-thread-info">
+          <div class="rd-thread-row">
+            <span class="rd-thread-sender">{{ te.from?.[0]?.name || te.from?.[0]?.email || 'Unknown' }}</span>
+            <span class="rd-thread-date">{{ formatThreadDate(te.receivedAt) }}</span>
+          </div>
+          <div class="rd-thread-preview">{{ te.preview }}</div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -528,6 +576,97 @@ function getFileIcon(type: string | null | undefined): string {
 }
 .rd-att-item:hover .rd-att-dl {
   color: var(--c-primary-text);
+}
+
+/* ── 线程视图 ── */
+.rd-thread {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--c-border);
+}
+.rd-thread-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--c-t2);
+  margin-bottom: 14px;
+}
+.rd-thread-header svg {
+  width: 15px;
+  height: 15px;
+}
+.rd-thread-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.1s;
+  margin-bottom: 2px;
+}
+.rd-thread-item:hover {
+  background: var(--c-hover);
+}
+.rd-thread-item.current {
+  background: var(--c-active);
+  cursor: default;
+}
+.rd-thread-item.current::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 3px;
+  height: 20px;
+  border-radius: 0 2px 2px 0;
+  background: var(--c-primary);
+}
+.rd-thread-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--c-gradient3);
+  border: 1px solid var(--c-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 640;
+  color: var(--c-primary-text);
+  flex-shrink: 0;
+}
+.rd-thread-info {
+  flex: 1;
+  min-width: 0;
+}
+.rd-thread-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 1px;
+}
+.rd-thread-sender {
+  font-size: 12.5px;
+  font-weight: 520;
+  color: var(--c-t0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rd-thread-date {
+  font-size: 10.5px;
+  color: var(--c-t3);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.rd-thread-preview {
+  font-size: 11.5px;
+  color: var(--c-t3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rd-loading {

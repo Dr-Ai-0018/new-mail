@@ -126,6 +126,8 @@ export const useEmailStore = defineStore('email', () => {
     detailError.value = null
     try {
       selectedEmail.value = await emailApi.getEmail(emailId)
+      // 异步加载线程（不阻塞详情展示）
+      fetchThread(emailId)
     } catch (error: unknown) {
       detailError.value = getErrorMessage(error, 'Unable to load email')
       selectedEmail.value = null
@@ -194,6 +196,23 @@ export const useEmailStore = defineStore('email', () => {
     emails.value = emails.value.filter((e) => e.id !== emailId)
     if (selectedEmail.value?.id === emailId) {
       selectedEmail.value = null
+    }
+  }
+
+  // ── 线程 ──────────────────────────────
+
+  const threadEmails = ref<EmailDetail[]>([])
+  const loadingThread = ref(false)
+
+  async function fetchThread(emailId: string) {
+    loadingThread.value = true
+    try {
+      const data = await emailApi.getThread(emailId)
+      threadEmails.value = data.emails
+    } catch {
+      threadEmails.value = []
+    } finally {
+      loadingThread.value = false
     }
   }
 
@@ -294,8 +313,7 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchDelete() {
     const ids = [...selectedIds.value]
-    // 逐个删除（待 batch 端点可用后替换为单次调用）
-    await Promise.all(ids.map((id) => emailApi.deleteEmail(id)))
+    await emailApi.batchEmails({ ids, action: 'delete' })
     emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
     if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
       selectedEmail.value = null
@@ -305,7 +323,7 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchStar() {
     const ids = [...selectedIds.value]
-    await Promise.all(ids.map((id) => emailApi.starEmail(id)))
+    await emailApi.batchEmails({ ids, action: 'star' })
     for (const e of emails.value) {
       if (selectedIds.value.has(e.id)) {
         if (!e.keywords) e.keywords = {}
@@ -316,7 +334,7 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchArchive() {
     const ids = [...selectedIds.value]
-    await Promise.all(ids.map((id) => emailApi.archiveEmail(id)))
+    await emailApi.batchEmails({ ids, action: 'archive' })
     emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
     if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
       selectedEmail.value = null
@@ -326,7 +344,7 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchMarkRead() {
     const ids = [...selectedIds.value]
-    await Promise.all(ids.map((id) => emailApi.markRead(id)))
+    await emailApi.batchEmails({ ids, action: 'read' })
     for (const e of emails.value) {
       if (selectedIds.value.has(e.id)) {
         if (!e.keywords) e.keywords = {}
@@ -337,7 +355,7 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchMarkUnread() {
     const ids = [...selectedIds.value]
-    await Promise.all(ids.map((id) => emailApi.markUnread(id)))
+    await emailApi.batchEmails({ ids, action: 'unread' })
     for (const e of emails.value) {
       if (selectedIds.value.has(e.id) && e.keywords) {
         delete e.keywords['$seen']
@@ -357,6 +375,7 @@ export const useEmailStore = defineStore('email', () => {
     focusedIndex.value = -1
     selectedIds.value = new Set()
     batchMode.value = false
+    threadEmails.value = []
   }
 
   function getErrorMessage(error: unknown, fallback: string): string {
@@ -398,6 +417,9 @@ export const useEmailStore = defineStore('email', () => {
     deleteEmailById,
     toggleStar,
     archiveEmail,
+    threadEmails,
+    loadingThread,
+    fetchThread,
     focusedIndex,
     focusNext,
     focusPrev,
