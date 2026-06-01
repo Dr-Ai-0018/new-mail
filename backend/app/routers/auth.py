@@ -4,7 +4,7 @@ import logging
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -23,24 +23,37 @@ from app.security.crypto import encrypt
 from app.security.jwt import create_access_token, create_refresh_token, decode_token
 from app.security.password import hash_password, verify_password
 from app.security.token_store import refresh_token_exists, revoke_refresh_tokens, store_refresh_token
+from app.services.audit import log_audit
+from app.services.system_config import get_system_config_map
 from app.services.stalwart_admin import stalwart_admin
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
 
 
+def _client_ip(request: Request | None) -> str | None:
+    return request.client.host if request and request.client else None
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     req: RegisterRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _: None = rate_limit("auth-register", 3, 60, fail_closed=True),
 ):
+    system_config = await get_system_config_map(db)
+    if not bool(system_config.get("registration_enabled", True)):
+        raise HTTPException(status_code=403, detail="注册已关闭")
+
     # 检查用户名是否已存在
     existing = await db.execute(select(User).where(User.username == req.username))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Username already taken")
 
     email = f"{req.username}@example.com"
+    first_user_count = await db.execute(select(func.count()).select_from(User))
+    is_bootstrap_admin = first_user_count.scalar_one() == 0
 
     # 在 Stalwart 创建邮箱账户
     try:
@@ -63,11 +76,20 @@ async def register(
         hashed_password=hash_password(req.password),
         stalwart_username=req.username,
         encrypted_app_password=encrypt(app_password),
+        is_admin=is_bootstrap_admin,
     )
     try:
         db.add(user)
         await db.commit()
         await db.refresh(user)
+        await log_audit(
+            db,
+            action="auth.register",
+            detail={"username": user.username, "is_admin": user.is_admin},
+            user_id=user.id,
+            ip=_client_ip(request),
+            commit=True,
+        )
     except Exception:
         await db.rollback()
         logger.exception("Database create user failed, cleaning stalwart account for %s", req.username)
@@ -90,6 +112,7 @@ async def register(
 @router.post("/login", response_model=TokenResponse)
 async def login(
     req: LoginRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _: None = rate_limit("auth-login", 5, 60, fail_closed=True),
 ):
@@ -97,14 +120,38 @@ async def login(
     user = result.scalar_one_or_none()
 
     if not user or not verify_password(req.password, user.hashed_password):
+        await log_audit(
+            db,
+            action="auth.login_failed",
+            detail={"username": req.username},
+            user_id=user.id if user else None,
+            ip=_client_ip(request),
+            commit=True,
+        )
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     if not user.is_active:
+        await log_audit(
+            db,
+            action="auth.login_disabled",
+            detail={"username": req.username},
+            user_id=user.id,
+            ip=_client_ip(request),
+            commit=True,
+        )
         raise HTTPException(status_code=403, detail="Account disabled")
 
     access_token = create_access_token(user.id, user.username, user.token_version)
     refresh_token = create_refresh_token(user.id, user.token_version)
     await store_refresh_token(user.id, refresh_token)
+    await log_audit(
+        db,
+        action="auth.login_success",
+        detail={"username": user.username},
+        user_id=user.id,
+        ip=_client_ip(request),
+        commit=True,
+    )
 
     return TokenResponse(
         access_token=access_token,

@@ -1,6 +1,6 @@
 """用户账户管理路由"""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -20,6 +20,7 @@ from app.schemas.user import (
 from app.security.crypto import encrypt
 from app.security.password import hash_password, verify_password
 from app.security.token_store import revoke_refresh_tokens
+from app.services.audit import log_audit
 from app.services.stalwart_admin import stalwart_admin
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -75,6 +76,7 @@ async def update_profile(
 @router.post("/change-password", response_model=UserActionResponse)
 async def change_password(
     req: ChangePasswordRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = rate_limit("users-change-password", 3, 60, scope="user", fail_closed=True),
@@ -91,12 +93,21 @@ async def change_password(
     await db.commit()
     await db.refresh(user)
     await revoke_refresh_tokens(user.id, fail_closed=False)
+    await log_audit(
+        db,
+        action="user.change_password",
+        detail={},
+        user_id=user.id,
+        ip=request.client.host if request.client else None,
+        commit=True,
+    )
     return {"status": "ok"}
 
 
 @router.delete("/account", response_model=UserActionResponse)
 async def delete_account(
     req: DeleteAccountRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = rate_limit("users-account-delete", 60, 60, scope="user"),
@@ -110,4 +121,12 @@ async def delete_account(
     await db.commit()
     await db.refresh(user)
     await revoke_refresh_tokens(user.id, fail_closed=False)
+    await log_audit(
+        db,
+        action="user.delete_account",
+        detail={},
+        user_id=user.id,
+        ip=request.client.host if request.client else None,
+        commit=True,
+    )
     return {"status": "ok"}

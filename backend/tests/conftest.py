@@ -15,6 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.database import Base, get_db
 from app.deps import get_jmap_client
 from app.main import app
+from app.models.audit_log import AuditLog
+from app.models.system_config import SystemConfig
 from app.models.user import User
 from app.redis import close_redis
 from app.security.crypto import encrypt
@@ -305,4 +307,15 @@ def access_token(user: User) -> str:
 @pytest.fixture
 async def authed_client(client: AsyncClient, access_token: str) -> AsyncClient:
     client.headers["Authorization"] = f"Bearer {access_token}"
+    return client
+
+
+@pytest.fixture
+def admin_access_token(admin_user: User) -> str:
+    return create_access_token(admin_user.id, admin_user.username, admin_user.token_version)
+
+
+@pytest.fixture
+async def admin_authed_client(client: AsyncClient, admin_access_token: str) -> AsyncClient:
+    client.headers["Authorization"] = f"Bearer {admin_access_token}"
     return client

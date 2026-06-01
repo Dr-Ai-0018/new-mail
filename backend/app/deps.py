@@ -92,3 +92,8 @@ async def require_admin(user: User = Depends(get_current_user)) -> User:
     if not user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin required")
     return user
+
+
+async def get_admin_user(user: User = Depends(get_current_user)) -> User:
+    """管理员依赖注入"""
+    return await require_admin(user)

@@ -7,8 +7,10 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 from starlette.background import BackgroundTask
 from fastapi.responses import StreamingResponse
 
-from app.deps import get_jmap_client
+from app.database import get_db
+from app.deps import get_current_user, get_jmap_client
 from app.middleware.rate_limit import rate_limit
+from app.models.user import User
 from app.schemas.email import (
     ALLOWED_ATTACHMENT_TYPES,
     AttachmentUploadResponse,
@@ -29,6 +31,7 @@ from app.schemas.email import (
     SendEmailResponse,
     sanitize_attachment_name,
 )
+from app.services.audit import log_audit
 from app.services.jmap_client import JMAPClient
 
 router = APIRouter(prefix="/emails", tags=["emails"])
@@ -83,6 +86,8 @@ async def list_identities(
 @router.post("/send", response_model=SendEmailResponse, status_code=status.HTTP_200_OK)
 async def send_email(
     req: SendEmailRequest,
+    user: User = Depends(get_current_user),
+    db=Depends(get_db),
     jmap: JMAPClient = Depends(get_jmap_client),
     _: None = rate_limit("emails-send", 20, 60, scope="user"),
 ):
@@ -116,9 +121,17 @@ async def send_email(
         references=references,
         attachments=[attachment.model_dump(by_alias=True, exclude_none=True) for attachment in req.attachments],
     )
+    sent_email_id = jmap.extract_sent_email_id(result)
+    await log_audit(
+        db,
+        action="email.send",
+        detail={"subject": req.subject, "to_count": len(req.to), "email_id": sent_email_id},
+        user_id=user.id,
+        commit=True,
+    )
     return {
         "status": "sent",
-        "email_id": jmap.extract_sent_email_id(result),
+        "email_id": sent_email_id,
     }
 
 

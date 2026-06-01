@@ -3,12 +3,26 @@ from __future__ import annotations
 from fastapi import HTTPException
 import pytest
 from sqlalchemy import select
+from starlette.requests import Request
 
 from app.exceptions import StalwartError
+from app.models.system_config import SystemConfig
 from app.models.user import User
 from app.routers import auth as auth_router
 from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest
 from app.security.jwt import create_refresh_token
+
+
+def make_request(path: str = "/api/v1/auth") -> Request:
+    return Request({
+        "type": "http",
+        "method": "POST",
+        "path": path,
+        "headers": [],
+        "scheme": "http",
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 12345),
+    })
 
 
 @pytest.mark.asyncio
@@ -199,6 +213,7 @@ async def test_register_function_rolls_back_and_cleans_up(session_factory, monke
         with pytest.raises(HTTPException) as exc:
             await auth_router.register(
                 RegisterRequest(username="rollback", password="StrongPass1", display_name="Rollback User"),
+                request=make_request("/api/v1/auth/register"),
                 db=session,
                 _=None,
             )
@@ -211,6 +226,7 @@ async def test_login_and_refresh_functions_cover_remaining_branches(session_fact
     async with session_factory() as session:
         login_response = await auth_router.login(
             LoginRequest(username=user.username, password="StrongPass1"),
+            request=make_request("/api/v1/auth/login"),
             db=session,
             _=None,
         )
@@ -224,6 +240,7 @@ async def test_login_and_refresh_functions_cover_remaining_branches(session_fact
         with pytest.raises(HTTPException) as disabled:
             await auth_router.login(
                 LoginRequest(username=user.username, password="StrongPass1"),
+                request=make_request("/api/v1/auth/login"),
                 db=session,
                 _=None,
             )
@@ -258,3 +275,34 @@ async def test_login_and_refresh_functions_cover_remaining_branches(session_fact
                 _=None,
             )
         assert missing.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_register_bootstraps_first_admin_and_honors_registration_toggle(session_factory, monkeypatch):
+    async with session_factory() as session:
+        async def fake_create_account(username: str, display_name: str) -> str:
+            return "generated-app-password"
+
+        monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fake_create_account)
+        response = await auth_router.register(
+            RegisterRequest(username="firstadmin", password="StrongPass1", display_name="First Admin"),
+            request=make_request("/api/v1/auth/register"),
+            db=session,
+            _=None,
+        )
+        assert response.access_token
+
+        created = (await session.execute(select(User).where(User.username == "firstadmin"))).scalar_one()
+        assert created.is_admin is True
+
+        session.add(SystemConfig(key="registration_enabled", value=False, updated_by=created.id))
+        await session.commit()
+
+        with pytest.raises(HTTPException) as disabled:
+            await auth_router.register(
+                RegisterRequest(username="closed", password="StrongPass1", display_name="Closed User"),
+                request=make_request("/api/v1/auth/register"),
+                db=session,
+                _=None,
+            )
+        assert disabled.value.status_code == 403
