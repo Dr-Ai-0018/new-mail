@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import DOMPurify from 'dompurify'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
+import { getAttachmentUrl } from '@/api/emails'
 
 const emailStore = useEmailStore()
 const ui = useUiStore()
@@ -124,6 +125,56 @@ function handleForward() {
     body: `\n\n--- Forwarded Message ---\nFrom: ${senderName.value} <${senderEmail.value}>\nDate: ${formattedDate.value}\nSubject: ${email.value.subject ?? ''}\n\n${originalBody}`,
   })
 }
+
+const attachments = computed(() => {
+  return email.value?.attachments?.filter((a) => a.blobId) ?? []
+})
+
+function formatSize(bytes: number | null | undefined): string {
+  if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function downloadAttachment(blobId: string) {
+  if (!email.value) return
+  const url = getAttachmentUrl(email.value.id, blobId)
+  const token = localStorage.getItem('access_token')
+  // 通过隐藏 iframe + fetch 下载（需携带 token）
+  fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+    .then((res) => {
+      if (!res.ok) throw new Error('Download failed')
+      return res.blob()
+    })
+    .then((blob) => {
+      const att = attachments.value.find((a) => a.blobId === blobId)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = att?.name ?? 'attachment'
+      document.body.appendChild(a)
+      a.click()
+      setTimeout(() => {
+        URL.revokeObjectURL(a.href)
+        a.remove()
+      }, 100)
+    })
+    .catch(() => {
+      // 静默失败，用户可重试
+    })
+}
+
+function getFileIcon(type: string | null | undefined): string {
+  if (!type) return 'file'
+  if (type.startsWith('image/')) return 'image'
+  if (type.includes('pdf')) return 'pdf'
+  if (type.includes('zip') || type.includes('compressed') || type.includes('archive')) return 'archive'
+  if (type.includes('word') || type.includes('document')) return 'doc'
+  if (type.includes('sheet') || type.includes('excel')) return 'sheet'
+  return 'file'
+}
 </script>
 
 <template>
@@ -171,6 +222,43 @@ function handleForward() {
           <span class="rd-date">{{ formattedDate }}</span>
         </div>
         <div class="rd-to">To: {{ recipients }}</div>
+      </div>
+    </div>
+
+    <!-- 附件列表 -->
+    <div v-if="attachments.length" class="rd-attachments">
+      <div class="rd-att-header">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+        </svg>
+        <span>{{ attachments.length }} attachment{{ attachments.length > 1 ? 's' : '' }}</span>
+      </div>
+      <div class="rd-att-list">
+        <button
+          v-for="att in attachments"
+          :key="att.blobId"
+          class="rd-att-item"
+          @click="downloadAttachment(att.blobId)"
+        >
+          <div class="rd-att-icon" :data-type="getFileIcon(att.type)">
+            <svg v-if="getFileIcon(att.type) === 'image'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" />
+            </svg>
+            <svg v-else-if="getFileIcon(att.type) === 'pdf'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><polyline points="13 2 13 9 20 9" />
+            </svg>
+          </div>
+          <div class="rd-att-info">
+            <span class="rd-att-name">{{ att.name || 'attachment' }}</span>
+            <span class="rd-att-size">{{ formatSize(att.size) }}</span>
+          </div>
+          <svg class="rd-att-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+        </button>
       </div>
     </div>
 
@@ -301,6 +389,100 @@ function handleForward() {
 .rd-body :deep(img) {
   max-width: 100%;
   height: auto;
+}
+
+/* 附件区域 */
+.rd-attachments {
+  margin-bottom: 24px;
+  padding: 14px 16px;
+  background: var(--c-bg3);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+}
+.rd-att-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--c-t2);
+  margin-bottom: 10px;
+}
+.rd-att-header svg {
+  width: 14px;
+  height: 14px;
+}
+.rd-att-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rd-att-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--c-bg2);
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: var(--font);
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+  max-width: 260px;
+}
+.rd-att-item:hover {
+  border-color: var(--c-primary);
+  box-shadow: 0 2px 8px rgba(91, 91, 214, 0.1);
+  transform: translateY(-1px);
+}
+.rd-att-item:active {
+  transform: translateY(0) scale(0.98);
+}
+.rd-att-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--c-bg3);
+}
+.rd-att-icon svg {
+  width: 16px;
+  height: 16px;
+  color: var(--c-t2);
+}
+.rd-att-icon[data-type='image'] { background: rgba(59, 130, 246, 0.08); }
+.rd-att-icon[data-type='image'] svg { color: #3b82f6; }
+.rd-att-icon[data-type='pdf'] { background: rgba(239, 68, 68, 0.08); }
+.rd-att-icon[data-type='pdf'] svg { color: #ef4444; }
+.rd-att-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rd-att-name {
+  font-size: 12.5px;
+  font-weight: 480;
+  color: var(--c-t0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rd-att-size {
+  font-size: 11px;
+  color: var(--c-t3);
+}
+.rd-att-dl {
+  width: 14px;
+  height: 14px;
+  color: var(--c-t3);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.rd-att-item:hover .rd-att-dl {
+  color: var(--c-primary-text);
 }
 
 .rd-loading {

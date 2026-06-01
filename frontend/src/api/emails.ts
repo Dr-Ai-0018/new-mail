@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { Mailbox, EmailSummary, EmailDetail, Identity } from '@/types'
+import type { Mailbox, EmailSummary, EmailDetail, Identity, AttachmentUpload } from '@/types'
 
 export async function getMailboxes(): Promise<Mailbox[]> {
   const data = await api.get<{ mailboxes: Mailbox[] }>('/emails/mailboxes')
@@ -57,8 +57,24 @@ export interface SendEmailPayload {
   text_body?: string
   html_body?: string
   in_reply_to_id?: string
+  attachments?: AttachmentUpload[]
 }
 
 export async function sendEmail(payload: SendEmailPayload) {
   return api.post('/emails/send', payload)
+}
+
+/** 上传附件到 JMAP blob，返回 blobId/type/size/name */
+export async function uploadAttachment(file: File): Promise<AttachmentUpload> {
+  const form = new FormData()
+  form.append('file', file)
+  return api.request<AttachmentUpload>('/emails/attachments/upload', {
+    method: 'POST',
+    body: form,
+  })
+}
+
+/** 获取附件下载 URL（流式下载由浏览器处理） */
+export function getAttachmentUrl(emailId: string, blobId: string): string {
+  return `/api/v1/emails/${encodeURIComponent(emailId)}/attachments/${encodeURIComponent(blobId)}`
 }

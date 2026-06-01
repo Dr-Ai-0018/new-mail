@@ -28,6 +28,11 @@ export async function getMe(): Promise<User> {
   return api.get<User>('/auth/me')
 }
 
-export function logout() {
+export async function logout() {
+  try {
+    await api.post('/auth/logout')
+  } catch {
+    // 即使后端 revoke 失败也继续清理本地
+  }
   api.clearTokens()
 }

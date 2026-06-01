@@ -68,6 +68,14 @@ export interface ApiError {
   detail?: Record<string, unknown> | null
 }
 
+/** 上传附件后的返回结构，也用于发送邮件时携带 */
+export interface AttachmentUpload {
+  blobId: string
+  name: string
+  type: string
+  size: number
+}
+
 export type NavMode = 'dock' | 'sidebar'
 export type ThemeMode = 'light' | 'dark'
 
