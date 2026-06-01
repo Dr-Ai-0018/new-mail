@@ -6,12 +6,24 @@ export async function getMailboxes(): Promise<Mailbox[]> {
   return data.mailboxes
 }
 
-export async function listEmails(
-  mailboxId: string,
-  limit = 50,
-  position = 0,
-): Promise<{ emails: EmailSummary[]; total: number }> {
-  return api.get(`/emails/list?mailbox_id=${encodeURIComponent(mailboxId)}&limit=${limit}&position=${position}`)
+export interface ListEmailsParams {
+  mailboxId?: string
+  limit?: number
+  position?: number
+  flagged?: boolean
+  unread?: boolean
+  hasAttachment?: boolean
+}
+
+export async function listEmails(params: ListEmailsParams): Promise<{ emails: EmailSummary[]; total: number }> {
+  const qs = new URLSearchParams()
+  if (params.mailboxId) qs.set('mailbox_id', params.mailboxId)
+  if (params.limit != null) qs.set('limit', String(params.limit))
+  if (params.position != null) qs.set('position', String(params.position))
+  if (params.flagged != null) qs.set('flagged', String(params.flagged))
+  if (params.unread != null) qs.set('unread', String(params.unread))
+  if (params.hasAttachment != null) qs.set('hasAttachment', String(params.hasAttachment))
+  return api.get(`/emails/list?${qs.toString()}`)
 }
 
 export async function getEmail(emailId: string): Promise<EmailDetail> {
@@ -42,6 +54,18 @@ export async function moveEmail(emailId: string, fromMailbox: string, toMailbox:
 
 export async function deleteEmail(emailId: string) {
   return api.delete(`/emails/${encodeURIComponent(emailId)}`)
+}
+
+export async function starEmail(emailId: string) {
+  return api.patch(`/emails/${encodeURIComponent(emailId)}/star`)
+}
+
+export async function unstarEmail(emailId: string) {
+  return api.patch(`/emails/${encodeURIComponent(emailId)}/unstar`)
+}
+
+export async function archiveEmail(emailId: string) {
+  return api.patch(`/emails/${encodeURIComponent(emailId)}/archive`)
 }
 
 export async function getIdentities(): Promise<Identity[]> {

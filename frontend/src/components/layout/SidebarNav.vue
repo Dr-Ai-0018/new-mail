@@ -19,7 +19,7 @@ const ui = useUiStore()
 
 const navItems = [
   { key: 'inbox', icon: MailOutline, label: 'Inbox', role: 'inbox' },
-  { key: 'starred', icon: StarOutline, label: 'Starred · Coming soon', disabled: true },
+  { key: 'starred', icon: StarOutline, label: 'Starred' },
   { key: 'sent', icon: SendOutline, label: 'Sent', role: 'sent' },
   { key: 'drafts', icon: CreateOutline, label: 'Drafts', role: 'drafts' },
   { key: 'archive', icon: ArchiveOutline, label: 'Archive', role: 'archive' },
@@ -37,16 +37,21 @@ const bottomItems = [
 
 function handleNav(item: { key: string; role?: string; disabled?: boolean }) {
   if (item.disabled) return
+  if (item.key === 'starred') {
+    emailStore.selectStarred()
+    return
+  }
   if (item.role) {
     const mb = emailStore.mailboxByRole(item.role)
     if (mb) emailStore.selectMailbox(mb.id)
   }
 }
 
-function isActive(item: { role?: string }) {
+function isActive(item: { key: string; role?: string }) {
+  if (item.key === 'starred') return emailStore.isStarredView
   if (!item.role) return false
   const mb = emailStore.mailboxByRole(item.role)
-  return mb?.id === emailStore.currentMailboxId
+  return !emailStore.isStarredView && mb?.id === emailStore.currentMailboxId
 }
 
 function getBadge(item: { role?: string }) {

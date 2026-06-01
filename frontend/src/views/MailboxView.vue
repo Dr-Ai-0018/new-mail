@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, watch, computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { useEmailStore } from '@/stores/email'
+import { useEmailStore, type FilterKey } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
 import EmailList from '@/components/email/EmailList.vue'
 import EmailDetail from '@/components/email/EmailDetail.vue'
@@ -22,13 +22,26 @@ const folderRoleMap: Record<string, string> = {
 const currentFolder = computed(() => (route.params['folder'] as string) || 'inbox')
 
 const folderTitle = computed(() => {
+  if (emailStore.isStarredView) return 'Starred'
   const f = currentFolder.value
   return f.charAt(0).toUpperCase() + f.slice(1)
 })
 
 const unreadCount = computed(() => {
+  if (emailStore.isStarredView) return 0
   return emailStore.currentMailbox?.unreadEmails ?? 0
 })
+
+const filters: { key: FilterKey; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'unread', label: 'Unread' },
+  { key: 'flagged', label: 'Flagged' },
+  { key: 'attachments', label: 'Has files' },
+]
+
+function setFilter(key: FilterKey) {
+  emailStore.setFilter(key)
+}
 
 async function loadFolder(folder: string) {
   const role = folderRoleMap[folder] ?? folder
@@ -62,6 +75,15 @@ watch(currentFolder, (folder) => {
         <div class="lp-title-row">
           <div class="lp-title">{{ folderTitle }}</div>
           <div v-if="unreadCount" class="lp-count">{{ unreadCount }} unread</div>
+        </div>
+        <div class="lp-filters">
+          <button
+            v-for="f in filters"
+            :key="f.key"
+            class="f-chip"
+            :class="{ active: emailStore.currentFilter === f.key }"
+            @click="setFilter(f.key)"
+          >{{ f.label }}</button>
         </div>
         <div class="lp-search" @click="ui.toggleCommandPalette()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -142,6 +164,38 @@ watch(currentFolder, (folder) => {
   padding: 2px 9px;
   border-radius: 20px;
   border: 1px solid var(--c-border);
+}
+
+.lp-filters {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.f-chip {
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: transparent;
+  color: var(--c-t3);
+  font-size: 11.5px;
+  font-weight: 480;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: all 0.15s var(--ease);
+}
+.f-chip:hover {
+  color: var(--c-t0);
+  background: var(--c-hover);
+}
+.f-chip:active {
+  transform: scale(0.95);
+}
+.f-chip.active {
+  background: var(--c-primary-soft);
+  border-color: rgba(91, 91, 214, 0.12);
+  color: var(--c-primary-text);
+  font-weight: 540;
 }
 
 .lp-search {

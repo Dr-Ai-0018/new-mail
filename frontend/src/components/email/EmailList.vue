@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useEmailStore } from '@/stores/email'
 import type { EmailSummary } from '@/types'
 
@@ -7,6 +6,10 @@ const emailStore = useEmailStore()
 
 function isUnread(email: EmailSummary): boolean {
   return !email.keywords?.['$seen']
+}
+
+function isStarred(email: EmailSummary): boolean {
+  return !!email.keywords?.['$flagged']
 }
 
 function getSenderName(email: EmailSummary): string {
@@ -50,7 +53,7 @@ async function selectEmail(email: EmailSummary) {
     </div>
 
     <div v-else-if="emailStore.emails.length === 0" class="list-empty">
-      <p>No emails here</p>
+      <p>{{ emailStore.currentFilter === 'all' ? 'No emails here' : 'No matching emails' }}</p>
     </div>
 
     <div
@@ -60,6 +63,7 @@ async function selectEmail(email: EmailSummary) {
       :class="{
         unread: isUnread(email),
         active: emailStore.selectedEmail?.id === email.id,
+        starred: isStarred(email),
       }"
       @click="selectEmail(email)"
     >
@@ -69,6 +73,24 @@ async function selectEmail(email: EmailSummary) {
       </div>
       <div class="em-subj">{{ email.subject || '(no subject)' }}</div>
       <div class="em-preview">{{ email.preview }}</div>
+
+      <div class="em-act" @click.stop>
+        <button title="Delete" @click="emailStore.deleteEmailById(email.id)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+          </svg>
+        </button>
+        <button title="Star" :class="{ 'is-starred': isStarred(email) }" @click="emailStore.toggleStar(email.id)">
+          <svg viewBox="0 0 24 24" :fill="isStarred(email) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+          </svg>
+        </button>
+        <button title="Archive" @click="emailStore.archiveEmail(email.id)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" /><polyline points="16 6 12 2 8 6" /><line x1="12" y1="2" x2="12" y2="15" />
+          </svg>
+        </button>
+      </div>
     </div>
 
     <div v-if="emailStore.hasMore && !emailStore.loadingEmails" class="load-more">
@@ -116,6 +138,54 @@ async function selectEmail(email: EmailSummary) {
   border-radius: 9px;
   box-shadow: inset 0 0 0 1px var(--c-border2);
   pointer-events: none;
+}
+
+.em-act {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: flex;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.08s;
+  background: var(--c-bg2);
+  border-radius: 7px;
+  padding: 2px;
+  border: 1px solid var(--c-border);
+  box-shadow: var(--c-card-shadow2);
+}
+.em:hover .em-act {
+  opacity: 1;
+}
+.em-act button {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--c-t2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.08s, color 0.08s, transform 0.1s;
+}
+.em-act button:hover {
+  background: var(--c-hover);
+  color: var(--c-t0);
+}
+.em-act button:active {
+  transform: scale(0.88);
+}
+.em-act button svg {
+  width: 12px;
+  height: 12px;
+}
+.em-act button.is-starred {
+  color: #f59e0b;
+}
+.em-act button.is-starred:hover {
+  color: #d97706;
 }
 
 .em.unread .em-from {

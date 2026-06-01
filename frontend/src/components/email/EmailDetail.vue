@@ -30,6 +30,8 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 
 const email = computed(() => emailStore.selectedEmail)
 
+const isStarred = computed(() => !!email.value?.keywords?.['$flagged'])
+
 const senderName = computed(() => {
   const from = email.value?.from?.[0]
   return from?.name || from?.email || 'Unknown'
@@ -232,6 +234,12 @@ function getFileIcon(type: string | null | undefined): string {
         </svg>
         Forward
       </button>
+      <button class="rd-btn" :class="{ 'rd-btn-starred': isStarred }" @click="email && emailStore.toggleStar(email.id)">
+        <svg viewBox="0 0 24 24" :fill="isStarred ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+        </svg>
+        {{ isStarred ? 'Starred' : 'Star' }}
+      </button>
       <button class="rd-btn" @click="emailStore.deleteSelectedEmail()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <polyline points="3 6 5 6 21 6" />
@@ -340,6 +348,13 @@ function getFileIcon(type: string | null | undefined): string {
 .rd-btn svg {
   width: 13px;
   height: 13px;
+}
+.rd-btn-starred {
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.3);
+}
+.rd-btn-starred:hover {
+  color: #d97706;
 }
 
 .rd-subj {
