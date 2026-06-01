@@ -220,8 +220,11 @@ async function handleSend() {
         ? uploadedAttachments.value
         : undefined,
     })
+    // 先 reset 清空表单，再 close（close 会 saveDraftToLocal，空表单不会存盘）
+    reset()
     localStorage.removeItem(DRAFT_KEY)
-    close()
+    stopDraftTimer()
+    ui.composeOpen = false
     showToast('Email sent successfully')
   } catch (e: unknown) {
     const err = e as { message?: string; detail?: string }
