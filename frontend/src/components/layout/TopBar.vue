@@ -65,6 +65,12 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
             </svg>
             Settings
           </div>
+          <div v-if="auth.user?.is_admin" class="profile-item" @click="ui.profileDropdownOpen = false; router.push('/admin')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            </svg>
+            Admin Panel
+          </div>
           <div class="profile-item danger" @click="handleLogout">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />

@@ -29,6 +29,33 @@ const router = createRouter({
       meta: { auth: true },
     },
     {
+      path: '/admin',
+      meta: { auth: true, admin: true },
+      component: () => import('@/views/admin/AdminShell.vue'),
+      children: [
+        {
+          path: '',
+          name: 'admin-dashboard',
+          component: () => import('@/views/admin/DashboardView.vue'),
+        },
+        {
+          path: 'users',
+          name: 'admin-users',
+          component: () => import('@/views/admin/UserListView.vue'),
+        },
+        {
+          path: 'config',
+          name: 'admin-config',
+          component: () => import('@/views/admin/SystemConfigView.vue'),
+        },
+        {
+          path: 'audit',
+          name: 'admin-audit',
+          component: () => import('@/views/admin/AuditLogView.vue'),
+        },
+      ],
+    },
+    {
       path: '/',
       redirect: '/mail/inbox',
     },
