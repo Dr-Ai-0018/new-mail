@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
 import {
@@ -14,6 +15,7 @@ import {
   AddOutline,
 } from '@vicons/ionicons5'
 
+const router = useRouter()
 const emailStore = useEmailStore()
 const ui = useUiStore()
 
@@ -32,22 +34,31 @@ const extraItems = [
 
 const bottomItems = [
   { key: 'trash', icon: TrashOutline, label: 'Trash', role: 'trash' },
-  { key: 'settings', icon: SettingsOutline, label: 'Settings · Coming soon', disabled: true },
+  { key: 'settings', icon: SettingsOutline, label: 'Settings', route: '/settings' },
 ]
 
-function handleNav(item: { key: string; role?: string; disabled?: boolean }) {
+function handleNav(item: { key: string; role?: string; disabled?: boolean; route?: string }) {
   if (item.disabled) return
+  if (item.route) {
+    router.push(item.route)
+    return
+  }
   if (item.key === 'starred') {
     emailStore.selectStarred()
+    router.push('/mail/starred')
     return
   }
   if (item.role) {
     const mb = emailStore.mailboxByRole(item.role)
-    if (mb) emailStore.selectMailbox(mb.id)
+    if (mb) {
+      emailStore.selectMailbox(mb.id)
+      router.push(`/mail/${item.key}`)
+    }
   }
 }
 
-function isActive(item: { key: string; role?: string }) {
+function isActive(item: { key: string; role?: string; route?: string }) {
+  if (item.route) return router.currentRoute.value.path === item.route
   if (item.key === 'starred') return emailStore.isStarredView
   if (!item.role) return false
   const mb = emailStore.mailboxByRole(item.role)

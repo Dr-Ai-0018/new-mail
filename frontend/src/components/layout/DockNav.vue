@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
 import {
@@ -14,6 +15,7 @@ import {
   AddOutline,
 } from '@vicons/ionicons5'
 
+const router = useRouter()
 const emailStore = useEmailStore()
 const ui = useUiStore()
 
