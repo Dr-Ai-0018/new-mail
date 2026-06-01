@@ -86,6 +86,17 @@ class StalwartAdminClient:
                 self._raise_stalwart_error(exc, "重置 app-password 失败")
         return new_password
 
+    async def update_display_name(self, username: str, display_name: str) -> None:
+        """更新账户显示名称"""
+        async with self._client() as client:
+            try:
+                r = await client.patch(f"/api/principal/{username}", json=[
+                    {"action": "set", "field": "description", "value": display_name},
+                ])
+                r.raise_for_status()
+            except Exception as exc:
+                self._raise_stalwart_error(exc, "更新邮箱账户资料失败")
+
     async def list_accounts(self) -> list[dict]:
         """列出所有账户"""
         async with self._client() as client:

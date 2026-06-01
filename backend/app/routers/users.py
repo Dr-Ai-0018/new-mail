@@ -1,0 +1,113 @@
+"""用户账户管理路由"""
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.deps import get_current_user
+from app.middleware.rate_limit import rate_limit
+from app.models.user import User
+from app.schemas.user import (
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    UpdateProfileRequest,
+    UpdateUserSettingsRequest,
+    UserActionResponse,
+    UserProfileResponse,
+    UserSettings,
+    UserSettingsResponse,
+)
+from app.security.crypto import encrypt
+from app.security.password import hash_password, verify_password
+from app.security.token_store import revoke_refresh_tokens
+from app.services.stalwart_admin import stalwart_admin
+
+router = APIRouter(prefix="/users", tags=["users"])
+
+
+def _default_settings() -> dict:
+    return UserSettings().model_dump(by_alias=True)
+
+
+def _merge_user_settings(existing: dict | None, updates: dict | None = None) -> dict:
+    merged = {**_default_settings(), **(existing or {})}
+    if updates:
+        merged.update(updates)
+    return UserSettings.model_validate(merged).model_dump(by_alias=True)
+
+
+@router.get("/settings", response_model=UserSettingsResponse)
+async def get_settings(
+    user: User = Depends(get_current_user),
+    _: None = rate_limit("users-settings-get", 60, 60, scope="user"),
+):
+    return {"settings": _merge_user_settings(user.settings)}
+
+
+@router.patch("/settings", response_model=UserSettingsResponse)
+async def update_settings(
+    req: UpdateUserSettingsRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("users-settings-patch", 60, 60, scope="user"),
+):
+    updates = req.model_dump(by_alias=True, exclude_none=True)
+    user.settings = _merge_user_settings(user.settings, updates)
+    await db.commit()
+    await db.refresh(user)
+    return {"settings": user.settings}
+
+
+@router.patch("/profile", response_model=UserProfileResponse)
+async def update_profile(
+    req: UpdateProfileRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("users-profile-patch", 60, 60, scope="user"),
+):
+    await stalwart_admin.update_display_name(user.stalwart_username, req.display_name)
+    user.display_name = req.display_name
+    await db.commit()
+    await db.refresh(user)
+    return {"user": user}
+
+
+@router.post("/change-password", response_model=UserActionResponse)
+async def change_password(
+    req: ChangePasswordRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("users-change-password", 3, 60, scope="user", fail_closed=True),
+):
+    if not verify_password(req.old_password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="旧密码错误")
+    if req.old_password == req.new_password:
+        raise HTTPException(status_code=400, detail="新密码不能与旧密码相同")
+
+    new_app_password = await stalwart_admin.reset_app_password(user.stalwart_username)
+    user.hashed_password = hash_password(req.new_password)
+    user.encrypted_app_password = encrypt(new_app_password)
+    user.token_version += 1
+    await db.commit()
+    await db.refresh(user)
+    await revoke_refresh_tokens(user.id, fail_closed=False)
+    return {"status": "ok"}
+
+
+@router.delete("/account", response_model=UserActionResponse)
+async def delete_account(
+    req: DeleteAccountRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("users-account-delete", 60, 60, scope="user"),
+):
+    if not verify_password(req.password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="密码错误")
+
+    await stalwart_admin.delete_account(user.stalwart_username)
+    user.is_active = False
+    user.token_version += 1
+    await db.commit()
+    await db.refresh(user)
+    await revoke_refresh_tokens(user.id, fail_closed=False)
+    return {"status": "ok"}
