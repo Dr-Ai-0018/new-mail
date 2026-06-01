@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
 import * as emailApi from '@/api/emails'
+import type { AttachmentUpload } from '@/types'
 
 const ui = useUiStore()
 const auth = useAuthStore()
@@ -12,8 +13,13 @@ const subject = ref('')
 const body = ref('')
 const sending = ref(false)
 const error = ref('')
-
 const inReplyToId = ref<string | undefined>(undefined)
+
+// 附件
+const uploadedAttachments = ref<AttachmentUpload[]>([])
+const uploading = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
+const dragOver = ref(false)
 
 watch(() => ui.composeOpen, (open) => {
   if (open) {
@@ -35,6 +41,9 @@ function reset() {
   error.value = ''
   sending.value = false
   inReplyToId.value = undefined
+  uploadedAttachments.value = []
+  uploading.value = false
+  dragOver.value = false
 }
 
 function close() {
@@ -48,6 +57,47 @@ function parseRecipients(input: string): Array<{ email: string; name?: string }>
     .map((s) => s.trim())
     .filter(Boolean)
     .map((email) => ({ email }))
+}
+
+async function handleFiles(files: FileList | File[]) {
+  error.value = ''
+  uploading.value = true
+  try {
+    for (const file of Array.from(files)) {
+      const result = await emailApi.uploadAttachment(file)
+      uploadedAttachments.value.push(result)
+    }
+  } catch {
+    error.value = 'Failed to upload attachment'
+  } finally {
+    uploading.value = false
+  }
+}
+
+function onFileSelect(e: Event) {
+  const input = e.target as HTMLInputElement
+  if (input.files?.length) {
+    handleFiles(input.files)
+    input.value = ''
+  }
+}
+
+function onDrop(e: DragEvent) {
+  dragOver.value = false
+  if (e.dataTransfer?.files?.length) {
+    handleFiles(e.dataTransfer.files)
+  }
+}
+
+function removeAttachment(index: number) {
+  uploadedAttachments.value.splice(index, 1)
+}
+
+function formatSize(bytes: number | null | undefined): string {
+  if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 async function handleSend() {
@@ -71,6 +121,9 @@ async function handleSend() {
       subject: subject.value,
       text_body: body.value,
       in_reply_to_id: inReplyToId.value,
+      attachments: uploadedAttachments.value.length
+        ? uploadedAttachments.value
+        : undefined,
     })
     close()
     showToast('Email sent successfully')
@@ -88,15 +141,24 @@ function showToast(message: string) {
 
   const toast = document.createElement('div')
   toast.className = 'toast'
-  toast.innerHTML = `
-    <div class="toast-icon success">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
-        <polyline points="20 6 9 17 4 12"/>
-      </svg>
-    </div>
-    <span>${message}</span>
-    <div class="toast-progress"><div class="toast-progress-bar"></div></div>
-  `
+
+  // 安全构建 DOM，避免 innerHTML XSS
+  const icon = document.createElement('div')
+  icon.className = 'toast-icon success'
+  icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>'
+
+  const span = document.createElement('span')
+  span.textContent = message
+
+  const progress = document.createElement('div')
+  progress.className = 'toast-progress'
+  const bar = document.createElement('div')
+  bar.className = 'toast-progress-bar'
+  progress.appendChild(bar)
+
+  toast.appendChild(icon)
+  toast.appendChild(span)
+  toast.appendChild(progress)
   container.appendChild(toast)
   setTimeout(() => {
     toast.classList.add('hide')
@@ -152,19 +214,57 @@ function createToastContainer(): HTMLElement {
               />
             </div>
 
-            <div class="compose-body">
+            <div
+              class="compose-body"
+              :class="{ 'drag-over': dragOver }"
+              @dragover.prevent="dragOver = true"
+              @dragleave.prevent="dragOver = false"
+              @drop.prevent="onDrop"
+            >
               <textarea
                 v-model="body"
                 placeholder="Write your message..."
               />
             </div>
 
+            <!-- 附件列表 -->
+            <div v-if="uploadedAttachments.length || uploading" class="compose-attachments">
+              <div
+                v-for="(att, idx) in uploadedAttachments"
+                :key="att.blobId"
+                class="compose-att-chip"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+                <span class="att-chip-name">{{ att.name }}</span>
+                <span class="att-chip-size">{{ formatSize(att.size) }}</span>
+                <button class="att-chip-remove" @click="removeAttachment(idx)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              </div>
+              <div v-if="uploading" class="compose-att-chip uploading">
+                <div class="att-spinner" />
+                <span>Uploading...</span>
+              </div>
+            </div>
+
             <div v-if="error" class="compose-error">{{ error }}</div>
+
+            <input
+              ref="fileInput"
+              type="file"
+              multiple
+              style="display: none"
+              @change="onFileSelect"
+            />
 
             <div class="compose-footer">
               <button
                 class="compose-send"
-                :disabled="sending"
+                :disabled="sending || uploading"
                 @click="handleSend"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
@@ -172,6 +272,12 @@ function createToastContainer(): HTMLElement {
                   <polygon points="22 2 15 22 11 13 2 9 22 2" />
                 </svg>
                 {{ sending ? 'Sending...' : 'Send' }}
+              </button>
+              <button class="compose-attach" @click="fileInput?.click()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+                Attach
               </button>
             </div>
           </div>
@@ -336,6 +442,105 @@ function createToastContainer(): HTMLElement {
 .compose-send:active { transform: translateY(0) scale(0.97); }
 .compose-send:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
 .compose-send svg { width: 14px; height: 14px; }
+
+.compose-attach {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  background: var(--c-bg2);
+  color: var(--c-t2);
+  font-size: 12.5px;
+  font-weight: 480;
+  font-family: var(--font);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.12s var(--ease);
+}
+.compose-attach:hover {
+  border-color: var(--c-border2);
+  color: var(--c-t0);
+}
+.compose-attach svg { width: 14px; height: 14px; }
+
+.compose-body.drag-over {
+  background: rgba(91, 91, 214, 0.04);
+  outline: 2px dashed var(--c-primary);
+  outline-offset: -2px;
+  border-radius: 0;
+}
+
+.compose-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 18px 12px;
+}
+.compose-att-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--c-bg3);
+  border: 1px solid var(--c-border);
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: var(--c-t1);
+  max-width: 220px;
+}
+.compose-att-chip > svg {
+  width: 13px;
+  height: 13px;
+  color: var(--c-t3);
+  flex-shrink: 0;
+}
+.att-chip-name {
+  font-weight: 480;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.att-chip-size {
+  color: var(--c-t3);
+  flex-shrink: 0;
+}
+.att-chip-remove {
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: transparent;
+  color: var(--c-t3);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  flex-shrink: 0;
+  padding: 0;
+  transition: background 0.1s, color 0.1s;
+}
+.att-chip-remove:hover {
+  background: rgba(229, 72, 77, 0.08);
+  color: var(--c-danger);
+}
+.att-chip-remove svg { width: 12px; height: 12px; }
+
+.compose-att-chip.uploading {
+  color: var(--c-t3);
+}
+.att-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--c-border2);
+  border-top-color: var(--c-primary);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
 </style>
 
 <style>

@@ -2,16 +2,23 @@
 
 import os
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.config import settings
 
 
 def _get_key() -> bytes:
-    key = settings.aes_key.encode("utf-8")
-    if len(key) != 32:
-        raise ValueError(f"AES key 必须 32 字节，当前 {len(key)} 字节")
-    return key
+    key_material = settings.aes_key.encode("utf-8")
+    if len(key_material) < 32:
+        raise ValueError(f"AES key 原始材料至少 32 字节，当前 {len(key_material)} 字节")
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=b"kb-mail/app-password",
+    ).derive(key_material)
 
 
 def encrypt(plaintext: str) -> bytes:

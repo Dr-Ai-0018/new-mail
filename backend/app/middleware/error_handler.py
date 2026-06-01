@@ -1,10 +1,14 @@
 """全局异常处理"""
 
+import logging
+
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.exceptions import StalwartError
+
+logger = logging.getLogger(__name__)
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -38,5 +42,17 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "error": "UpstreamError",
                 "message": "邮件服务器暂时不可用",
                 "detail": {"upstream_status": exc.response.status_code},
+            },
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception):
+        logger.exception("Unhandled exception while processing %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": "InternalServerError",
+                "message": "服务器内部错误，请稍后重试",
+                "detail": None,
             },
         )

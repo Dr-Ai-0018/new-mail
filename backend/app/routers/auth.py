@@ -3,6 +3,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,51 +30,67 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
 
 
-async def store_refresh_token(user_id: int, token: str) -> None:
+def _require_redis_client():
     redis_client = get_redis()
     if redis_client is None:
-        return
+        raise HTTPException(status_code=503, detail="认证服务暂时不可用，请稍后重试")
+    return redis_client
+
+
+async def store_refresh_token(user_id: int, token: str) -> None:
+    redis_client = _require_redis_client()
 
     payload = decode_token(token)
     jti = payload.get("jti")
     if not jti:
         return
-    await redis_client.setex(
-        f"refresh:{user_id}:{jti}",
-        settings.refresh_token_ttl_seconds,
-        token,
-    )
+    try:
+        await redis_client.setex(
+            f"refresh:{user_id}:{jti}",
+            settings.refresh_token_ttl_seconds,
+            token,
+        )
+    except RedisError as exc:
+        logger.exception("Failed to store refresh token for user %s", user_id)
+        raise HTTPException(status_code=503, detail="认证服务暂时不可用，请稍后重试") from exc
 
 
 async def refresh_token_exists(user_id: int, token: str) -> bool:
     redis_client = get_redis()
     if redis_client is None:
-        return True
+        logger.warning("Redis unavailable while validating refresh token for user %s", user_id)
+        return False
 
     payload = decode_token(token)
     jti = payload.get("jti")
     if not jti:
         return False
-    return await redis_client.exists(f"refresh:{user_id}:{jti}") == 1
+    try:
+        return await redis_client.exists(f"refresh:{user_id}:{jti}") == 1
+    except RedisError:
+        logger.exception("Failed to validate refresh token for user %s", user_id)
+        return False
 
 
 async def revoke_refresh_tokens(user_id: int) -> None:
-    redis_client = get_redis()
-    if redis_client is None:
-        return
+    redis_client = _require_redis_client()
 
     keys: list[str] = []
-    async for key in redis_client.scan_iter(match=f"refresh:{user_id}:*"):
-        keys.append(key)
-    if keys:
-        await redis_client.delete(*keys)
+    try:
+        async for key in redis_client.scan_iter(match=f"refresh:{user_id}:*"):
+            keys.append(key)
+        if keys:
+            await redis_client.delete(*keys)
+    except RedisError as exc:
+        logger.exception("Failed to revoke refresh tokens for user %s", user_id)
+        raise HTTPException(status_code=503, detail="认证服务暂时不可用，请稍后重试") from exc
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     req: RegisterRequest,
     db: AsyncSession = Depends(get_db),
-    _: None = rate_limit("auth-register", 3, 60),
+    _: None = rate_limit("auth-register", 3, 60, fail_closed=True),
 ):
     # 检查用户名是否已存在
     existing = await db.execute(select(User).where(User.username == req.username))
@@ -131,7 +148,7 @@ async def register(
 async def login(
     req: LoginRequest,
     db: AsyncSession = Depends(get_db),
-    _: None = rate_limit("auth-login", 5, 60),
+    _: None = rate_limit("auth-login", 5, 60, fail_closed=True),
 ):
     result = await db.execute(select(User).where(User.username == req.username))
     user = result.scalar_one_or_none()
@@ -153,7 +170,11 @@ async def login(
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
+async def refresh(
+    req: RefreshRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("auth-refresh", 10, 60, fail_closed=True),
+):
     try:
         payload = decode_token(req.refresh_token)
         if payload.get("type") != "refresh":
