@@ -1,6 +1,7 @@
 """邮件操作路由"""
 
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from starlette.background import BackgroundTask
@@ -11,8 +12,16 @@ from app.middleware.rate_limit import rate_limit
 from app.schemas.email import (
     ALLOWED_ATTACHMENT_TYPES,
     AttachmentUploadResponse,
+    BatchEmailActionRequest,
+    BatchEmailActionResponse,
+    EmailFilterDeleteResponse,
+    EmailFilterListResponse,
+    EmailFilterResponse,
+    EmailFilterRule,
+    EmailFilterRulePayload,
     EmailDetailResponse,
     EmailListResponse,
+    EmailThreadResponse,
     IdentityListResponse,
     JmapRawResponse,
     MailboxListResponse,
@@ -111,6 +120,110 @@ async def send_email(
         "status": "sent",
         "email_id": jmap.extract_sent_email_id(result),
     }
+
+
+@router.get("/threads/{email_id}", response_model=EmailThreadResponse)
+async def get_email_thread(
+    email_id: str,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-threads", 60, 60, scope="user"),
+):
+    """获取某封邮件所属线程的全部邮件"""
+    thread = await jmap.get_thread_emails(email_id)
+    if not thread:
+        raise HTTPException(status_code=404, detail="Email not found")
+    return thread
+
+
+@router.post("/batch", response_model=BatchEmailActionResponse)
+async def batch_email_action(
+    req: BatchEmailActionRequest,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-batch", 60, 60, scope="user"),
+):
+    """批量操作邮件"""
+    if req.action == "read":
+        return await jmap.batch_update_emails({email_id: {"keywords/$seen": True} for email_id in req.ids})
+    if req.action == "unread":
+        return await jmap.batch_update_emails({email_id: {"keywords/$seen": None} for email_id in req.ids})
+    if req.action == "star":
+        return await jmap.batch_update_emails({email_id: {"keywords/$flagged": True} for email_id in req.ids})
+    if req.action == "unstar":
+        return await jmap.batch_update_emails({email_id: {"keywords/$flagged": None} for email_id in req.ids})
+    if req.action == "move":
+        if not req.target_mailbox_id:
+            raise HTTPException(status_code=400, detail="target_mailbox_id is required for move")
+        return await jmap.batch_move_like_action(req.ids, req.target_mailbox_id)
+    if req.action == "archive":
+        archive_mailbox = await jmap.get_mailbox_by_role("archive")
+        if not archive_mailbox:
+            raise HTTPException(status_code=404, detail="Archive mailbox not found")
+        return await jmap.batch_move_like_action(req.ids, archive_mailbox["id"])
+    if req.action == "delete":
+        trash_mailbox = await jmap.get_mailbox_by_role("trash")
+        if not trash_mailbox:
+            raise HTTPException(status_code=404, detail="Trash mailbox not found")
+        return await jmap.batch_move_like_action(req.ids, trash_mailbox["id"])
+    raise HTTPException(status_code=400, detail="Unsupported batch action")
+
+
+@router.get("/filters", response_model=EmailFilterListResponse)
+async def list_filters(
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-filters-list", 60, 60, scope="user"),
+):
+    """列出邮件过滤规则"""
+    return {"filters": await jmap.list_filter_rules()}
+
+
+@router.post("/filters", response_model=EmailFilterResponse, status_code=status.HTTP_201_CREATED)
+async def create_filter(
+    req: EmailFilterRulePayload,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-filters-create", 60, 60, scope="user"),
+):
+    """创建邮件过滤规则"""
+    rules = await jmap.list_filter_rules()
+    new_rule = EmailFilterRule(
+        id=str(uuid4()),
+        **req.model_dump(),
+    ).model_dump(by_alias=True)
+    rules.append(new_rule)
+    await jmap.upsert_filter_rules(rules)
+    return {"filter": new_rule}
+
+
+@router.patch("/filters/{filter_id}", response_model=EmailFilterResponse)
+async def update_filter(
+    filter_id: str,
+    req: EmailFilterRulePayload,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-filters-update", 60, 60, scope="user"),
+):
+    """更新邮件过滤规则"""
+    rules = await jmap.list_filter_rules()
+    for index, rule in enumerate(rules):
+        if rule["id"] == filter_id:
+            updated_rule = EmailFilterRule(id=filter_id, **req.model_dump()).model_dump(by_alias=True)
+            rules[index] = updated_rule
+            await jmap.upsert_filter_rules(rules)
+            return {"filter": updated_rule}
+    raise HTTPException(status_code=404, detail="Filter not found")
+
+
+@router.delete("/filters/{filter_id}", response_model=EmailFilterDeleteResponse)
+async def delete_filter(
+    filter_id: str,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-filters-delete", 60, 60, scope="user"),
+):
+    """删除邮件过滤规则"""
+    rules = await jmap.list_filter_rules()
+    remaining_rules = [rule for rule in rules if rule["id"] != filter_id]
+    if len(remaining_rules) == len(rules):
+        raise HTTPException(status_code=404, detail="Filter not found")
+    await jmap.upsert_filter_rules(remaining_rules)
+    return {"status": "ok"}
 
 
 @router.post(

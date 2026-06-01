@@ -4,6 +4,7 @@ import json
 import logging
 from typing import Any
 from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 from redis.exceptions import RedisError
@@ -14,6 +15,8 @@ from app.redis import get_redis
 
 logger = logging.getLogger(__name__)
 JMAP_SESSION_TTL_SECONDS = 300
+KBMAIL_FILTER_SCRIPT_NAME = "KB Mail Filters"
+KBMAIL_FILTER_METADATA_PREFIX = "# KBMAIL_FILTERS "
 
 
 class JMAPClient:
@@ -27,6 +30,7 @@ class JMAPClient:
         self._session: dict | None = None
         self._api_url: str | None = None
         self._account_id: str | None = None
+        self._sieve_account_id: str | None = None
         self._download_url: str | None = None
         self._upload_url: str | None = None
 
@@ -41,6 +45,10 @@ class JMAPClient:
         self._account_id = (
             primary_accounts.get("urn:ietf:params:jmap:mail")
             or next(iter(session_data["accounts"].keys()))
+        )
+        self._sieve_account_id = (
+            primary_accounts.get("urn:ietf:params:jmap:sieve")
+            or self._account_id
         )
         self._download_url = session_data.get("downloadUrl")
         self._upload_url = session_data.get("uploadUrl")
@@ -139,6 +147,24 @@ class JMAPClient:
                 error_bucket = response[1].get("notCreated") or response[1].get("notUpdated") or response[1].get("notDestroyed")
                 if error_bucket:
                     raise JMAPError("JMAP 写入失败", detail={"response": response[1]})
+
+    @staticmethod
+    def _summarize_set_result(data: dict[str, Any]) -> dict[str, Any]:
+        success = 0
+        failed = 0
+        errors: list[str] = []
+        for response in data.get("methodResponses", []):
+            if not response[0].endswith("/set"):
+                continue
+            payload = response[1]
+            success += len(payload.get("updated", {}))
+            success += len(payload.get("destroyed", []))
+            failed += len(payload.get("notUpdated", {}))
+            failed += len(payload.get("notDestroyed", {}))
+            for error_bucket in (payload.get("notUpdated", {}), payload.get("notDestroyed", {})):
+                for email_id, detail in error_bucket.items():
+                    errors.append(f"{email_id}: {detail.get('type', 'unknown')}")
+        return {"success": success, "failed": failed, "errors": errors or None}
 
     @staticmethod
     def extract_sent_email_id(data: dict[str, Any]) -> str | None:
@@ -276,6 +302,58 @@ class JMAPClient:
                 items = resp[1].get("list", [])
                 return items[0] if items else None
         return None
+
+    async def get_thread_emails(self, email_id: str) -> dict[str, Any] | None:
+        """获取某封邮件所属线程的所有邮件"""
+        data = await self._call(
+            ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+            [
+                ["Email/get", {
+                    "accountId": self._account_id,
+                    "ids": [email_id],
+                    "properties": ["threadId"],
+                }, "0"],
+                ["Thread/get", {
+                    "accountId": self._account_id,
+                    "#ids": {
+                        "resultOf": "0",
+                        "name": "Email/get",
+                        "path": "/list/*/threadId",
+                    },
+                }, "1"],
+                ["Email/get", {
+                    "accountId": self._account_id,
+                    "#ids": {
+                        "resultOf": "1",
+                        "name": "Thread/get",
+                        "path": "/list/*/emailIds",
+                    },
+                    "properties": [
+                        "id", "threadId", "subject", "from", "to", "cc", "bcc",
+                        "replyTo", "receivedAt", "sentAt", "preview", "keywords",
+                        "messageId", "inReplyTo", "references", "mailboxIds",
+                        "hasAttachment", "size", "bodyStructure", "bodyValues",
+                        "textBody", "htmlBody", "attachments",
+                    ],
+                    "fetchAllBodyValues": True,
+                }, "2"],
+            ],
+        )
+
+        thread_id = None
+        emails: list[dict[str, Any]] = []
+        for resp in data.get("methodResponses", []):
+            if resp[0] == "Email/get" and resp[2] == "0":
+                items = resp[1].get("list", [])
+                if not items:
+                    return None
+                thread_id = items[0].get("threadId")
+            elif resp[0] == "Email/get" and resp[2] == "2":
+                emails = resp[1].get("list", [])
+        if thread_id is None:
+            return None
+        emails.sort(key=lambda item: item.get("receivedAt") or "")
+        return {"threadId": thread_id, "emails": emails}
 
     async def send_email(
         self,
@@ -494,6 +572,32 @@ class JMAPClient:
         )
         return data
 
+    async def batch_update_emails(self, updates: dict[str, dict[str, Any]]) -> dict:
+        """批量更新邮件属性"""
+        if not updates:
+            return {"success": 0, "failed": 0, "errors": []}
+        data = await self._call(
+            ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+            [["Email/set", {
+                "accountId": self._account_id,
+                "update": updates,
+            }, "0"]],
+        )
+        return self._summarize_set_result(data)
+
+    async def batch_destroy_emails(self, ids: list[str]) -> dict:
+        """批量永久删除邮件"""
+        if not ids:
+            return {"success": 0, "failed": 0, "errors": []}
+        data = await self._call(
+            ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+            [["Email/set", {
+                "accountId": self._account_id,
+                "destroy": ids,
+            }, "0"]],
+        )
+        return self._summarize_set_result(data)
+
     async def set_flagged(self, email_id: str, flagged: bool) -> dict:
         """标记或取消收藏邮件"""
         return await self.update_email(email_id, {"keywords/$flagged": True if flagged else None})
@@ -524,6 +628,35 @@ class JMAPClient:
 
         return await self.update_email(email_id, updates)
 
+    async def batch_move_like_action(self, ids: list[str], target_mailbox_id: str) -> dict[str, Any]:
+        """批量移动/归档/移入垃圾箱"""
+        if not ids:
+            return {"success": 0, "failed": 0, "errors": []}
+        data = await self._call(
+            ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+            [["Email/get", {
+                "accountId": self._account_id,
+                "ids": ids,
+                "properties": ["mailboxIds"],
+            }, "0"]],
+        )
+        emails: list[dict[str, Any]] = []
+        for resp in data.get("methodResponses", []):
+            if resp[0] == "Email/get":
+                emails = resp[1].get("list", [])
+                break
+
+        updates: dict[str, dict[str, Any]] = {}
+        for email in emails:
+            mailbox_ids: dict[str, bool] = email.get("mailboxIds") or {}
+            email_updates = {f"mailboxIds/{target_mailbox_id}": True}
+            for mailbox_id, enabled in mailbox_ids.items():
+                if enabled and mailbox_id != target_mailbox_id:
+                    email_updates[f"mailboxIds/{mailbox_id}"] = None
+            updates[email["id"]] = email_updates
+
+        return await self.batch_update_emails(updates)
+
     async def delete_email(self, email_id: str) -> dict:
         """永久删除邮件"""
         data = await self._call(
@@ -534,6 +667,13 @@ class JMAPClient:
             }, "0"]],
         )
         return data
+
+    async def get_mailbox_by_role(self, role: str) -> dict[str, Any] | None:
+        mailboxes = await self.get_mailboxes()
+        for mailbox in mailboxes:
+            if mailbox.get("role") == role:
+                return mailbox
+        return None
 
     async def get_identities(self) -> list[dict]:
         """获取发信身份列表"""
@@ -578,3 +718,159 @@ class JMAPClient:
         if total == 0 and emails:
             total = len(emails)
         return {"emails": emails, "total": total}
+
+    @staticmethod
+    def _sieve_string(value: str) -> str:
+        return value.replace("\\", "\\\\").replace('"', '\\"')
+
+    @classmethod
+    def _compile_filter_rules(cls, rules: list[dict[str, Any]]) -> str:
+        metadata = json.dumps({"version": 1, "rules": rules}, ensure_ascii=False, separators=(",", ":"))
+        required_capabilities: set[str] = set()
+        lines = [f"{KBMAIL_FILTER_METADATA_PREFIX}{metadata}"]
+        enabled_rules = sorted((rule for rule in rules if rule.get("enabled", True)), key=lambda item: (item.get("priority", 100), item.get("name", "")))
+
+        if not enabled_rules:
+            lines.append("keep;")
+            return "\n".join(lines)
+
+        for rule in enabled_rules:
+            tests: list[str] = []
+            for condition in rule.get("conditions", []):
+                field = condition["field"]
+                operator = condition["operator"]
+                value = cls._sieve_string(condition["value"])
+                match_type = ":contains" if operator == "contains" else ":is"
+                if field in {"from", "to", "cc", "bcc"}:
+                    tests.append(f'address {match_type} "{field}" "{value}"')
+                elif field == "subject":
+                    tests.append(f'header {match_type} "subject" "{value}"')
+                else:
+                    raise ValueError(f"不支持的过滤字段: {field}")
+
+            if not tests:
+                tests.append("true")
+
+            action_lines: list[str] = []
+            for action in rule.get("actions", []):
+                action_type = action["type"]
+                action_value = action.get("value")
+                if action_type == "move":
+                    if not action_value:
+                        raise ValueError("move 动作缺少目标文件夹")
+                    required_capabilities.add("fileinto")
+                    action_lines.append(f'fileinto "{cls._sieve_string(action_value)}";')
+                elif action_type == "discard":
+                    action_lines.append("discard;")
+                elif action_type == "keep":
+                    action_lines.append("keep;")
+                elif action_type == "markRead":
+                    required_capabilities.add("imap4flags")
+                    action_lines.append('addflag "\\\\Seen";')
+                elif action_type == "markUnread":
+                    required_capabilities.add("imap4flags")
+                    action_lines.append('removeflag "\\\\Seen";')
+                elif action_type == "star":
+                    required_capabilities.add("imap4flags")
+                    action_lines.append('addflag "\\\\Flagged";')
+                elif action_type == "unstar":
+                    required_capabilities.add("imap4flags")
+                    action_lines.append('removeflag "\\\\Flagged";')
+                elif action_type == "stop":
+                    action_lines.append("stop;")
+                else:
+                    raise ValueError(f"不支持的过滤动作: {action_type}")
+
+            if not any(line == "stop;" for line in action_lines):
+                action_lines.append("stop;")
+
+            condition_expr = tests[0] if len(tests) == 1 else f"allof({', '.join(tests)})"
+            lines.append(f'if {condition_expr} {{')
+            lines.extend(f"  {line}" for line in action_lines)
+            lines.append("}")
+
+        if required_capabilities:
+            capability_list = ", ".join(f'"{item}"' for item in sorted(required_capabilities))
+            lines.insert(1, f"require [{capability_list}];")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _extract_filter_rules(contents: str) -> list[dict[str, Any]]:
+        first_line = contents.splitlines()[0] if contents else ""
+        if not first_line.startswith(KBMAIL_FILTER_METADATA_PREFIX):
+            return []
+        payload = first_line.removeprefix(KBMAIL_FILTER_METADATA_PREFIX).strip()
+        metadata = json.loads(payload)
+        return metadata.get("rules", [])
+
+    async def _get_filter_script(self) -> dict[str, Any] | None:
+        data = await self._call(
+            ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:sieve"],
+            [
+                ["SieveScript/query", {
+                    "accountId": self._sieve_account_id,
+                    "filter": {"name": KBMAIL_FILTER_SCRIPT_NAME},
+                    "limit": 1,
+                }, "0"],
+                ["SieveScript/get", {
+                    "accountId": self._sieve_account_id,
+                    "#ids": {"resultOf": "0", "name": "SieveScript/query", "path": "/ids"},
+                    "properties": ["id", "name", "blobId", "isActive"],
+                }, "1"],
+            ],
+        )
+        for resp in data.get("methodResponses", []):
+            if resp[0] == "SieveScript/get":
+                items = resp[1].get("list", [])
+                return items[0] if items else None
+        return None
+
+    async def _get_blob_contents(self, blob_id: str) -> str:
+        data = await self._call(
+            ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:blob"],
+            [["Blob/get", {
+                "accountId": self._sieve_account_id,
+                "ids": [blob_id],
+            }, "0"]],
+        )
+        for resp in data.get("methodResponses", []):
+            if resp[0] == "Blob/get":
+                items = resp[1].get("list", [])
+                if items:
+                    return items[0].get("data", "")
+        return ""
+
+    async def list_filter_rules(self) -> list[dict[str, Any]]:
+        script = await self._get_filter_script()
+        if not script or not script.get("blobId"):
+            return []
+        contents = await self._get_blob_contents(script["blobId"])
+        return self._extract_filter_rules(contents)
+
+    async def upsert_filter_rules(self, rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        contents = self._compile_filter_rules(rules)
+        upload = await self.upload_blob("kbmail-filters.sieve", "application/sieve", contents.encode("utf-8"))
+        script = await self._get_filter_script()
+        set_payload: dict[str, Any] = {
+            "accountId": self._sieve_account_id,
+            "onSuccessActivateScript": "#script",
+        }
+        if script:
+            set_payload["update"] = {
+                script["id"]: {
+                    "name": KBMAIL_FILTER_SCRIPT_NAME,
+                    "blobId": upload["blobId"],
+                }
+            }
+        else:
+            set_payload["create"] = {
+                "script": {
+                    "name": KBMAIL_FILTER_SCRIPT_NAME,
+                    "blobId": upload["blobId"],
+                }
+            }
+        await self._call(
+            ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:sieve"],
+            [["SieveScript/set", set_payload, "0"]],
+        )
+        return rules

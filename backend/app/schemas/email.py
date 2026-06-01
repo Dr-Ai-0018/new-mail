@@ -1,7 +1,7 @@
 """邮件相关的请求/响应模型"""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -109,6 +109,11 @@ class EmailDetailResponse(EmailSchemaBase):
     email: EmailDetail | None = None
 
 
+class EmailThreadResponse(EmailSchemaBase):
+    thread_id: str = Field(alias="threadId")
+    emails: list[EmailDetail]
+
+
 class IdentityInfo(EmailSchemaBase):
     id: str
     name: str | None = None
@@ -171,6 +176,87 @@ class AttachmentUploadResponse(EmailSchemaBase):
     type: str
     size: int
     name: str
+
+
+class BatchEmailActionRequest(EmailSchemaBase):
+    ids: list[str] = Field(min_length=1)
+    action: Literal["read", "unread", "delete", "star", "unstar", "archive", "move"]
+    target_mailbox_id: str | None = Field(default=None, alias="targetMailboxId")
+
+    @field_validator("ids")
+    @classmethod
+    def validate_ids(cls, value: list[str]) -> list[str]:
+        deduped = list(dict.fromkeys(value))
+        if not deduped:
+            raise ValueError("至少提供一封邮件")
+        return deduped
+
+
+class BatchEmailActionResponse(EmailSchemaBase):
+    success: int
+    failed: int
+    errors: list[str] | None = None
+
+
+class FilterCondition(EmailSchemaBase):
+    field: Literal["from", "to", "cc", "bcc", "subject"]
+    operator: Literal["contains", "is"]
+    value: str = Field(min_length=1, max_length=512)
+
+    @field_validator("value")
+    @classmethod
+    def validate_condition_value(cls, value: str) -> str:
+        if _contains_header_control_chars(value):
+            raise ValueError("过滤条件不能包含控制字符")
+        return value
+
+
+class FilterAction(EmailSchemaBase):
+    type: Literal["move", "discard", "keep", "markRead", "markUnread", "star", "unstar", "stop"]
+    value: str | None = Field(default=None, max_length=255)
+
+    @field_validator("value")
+    @classmethod
+    def validate_action_value(cls, value: str | None) -> str | None:
+        if value is not None and _contains_header_control_chars(value):
+            raise ValueError("过滤动作参数不能包含控制字符")
+        return value
+
+
+class EmailFilterRule(EmailSchemaBase):
+    id: str
+    name: str = Field(min_length=1, max_length=128)
+    conditions: list[FilterCondition] = Field(default_factory=list)
+    actions: list[FilterAction] = Field(default_factory=list)
+    enabled: bool = True
+    priority: int = Field(default=100, ge=0, le=9999)
+
+    @field_validator("name")
+    @classmethod
+    def validate_filter_name(cls, value: str) -> str:
+        if _contains_header_control_chars(value):
+            raise ValueError("规则名称不能包含控制字符")
+        return value
+
+
+class EmailFilterRulePayload(EmailSchemaBase):
+    name: str = Field(min_length=1, max_length=128)
+    conditions: list[FilterCondition] = Field(default_factory=list)
+    actions: list[FilterAction] = Field(default_factory=list)
+    enabled: bool = True
+    priority: int = Field(default=100, ge=0, le=9999)
+
+
+class EmailFilterListResponse(EmailSchemaBase):
+    filters: list[EmailFilterRule]
+
+
+class EmailFilterResponse(EmailSchemaBase):
+    filter: EmailFilterRule
+
+
+class EmailFilterDeleteResponse(EmailSchemaBase):
+    status: str
 
 
 class JmapRawResponse(EmailSchemaBase):
