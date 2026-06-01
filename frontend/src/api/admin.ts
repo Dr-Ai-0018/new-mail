@@ -3,11 +3,11 @@ import { api } from './client'
 // ── Dashboard ──
 
 export interface DashboardStats {
-  total_users: number
-  active_users: number
-  today_registered: number
-  total_emails_sent?: number
-  db_size_mb?: number
+  totalUsers: number
+  activeUsers: number
+  todayRegistered: number
+  totalEmailsSent: number
+  dbSizeMb?: number | null
 }
 
 export async function getDashboard(): Promise<DashboardStats> {
@@ -20,11 +20,17 @@ export interface AdminUser {
   id: number
   username: string
   email: string
-  display_name: string
-  is_active: boolean
-  is_admin: boolean
-  created_at: string
-  last_login_at?: string | null
+  displayName: string
+  isActive: boolean
+  isAdmin: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminUserDetail extends AdminUser {
+  settings: Record<string, unknown>
+  stalwartUsername: string
+  tokenVersion: number
 }
 
 export interface AdminUserListResponse {
@@ -38,7 +44,7 @@ export interface AdminUserListParams {
   limit?: number
   offset?: number
   q?: string
-  sort_by?: 'username' | 'email' | 'created_at'
+  sort_by?: 'username' | 'email' | 'created_at' | 'display_name' | 'is_active' | 'is_admin'
   sort_order?: 'asc' | 'desc'
 }
 
@@ -53,42 +59,55 @@ export async function getUsers(params: AdminUserListParams = {}): Promise<AdminU
   return api.get(`/admin/users${query ? '?' + query : ''}`)
 }
 
-export async function getUser(userId: number): Promise<AdminUser> {
-  return api.get(`/admin/users/${userId}`)
+export async function getUser(userId: number): Promise<AdminUserDetail> {
+  const data = await api.get<{ user: AdminUserDetail }>(`/admin/users/${userId}`)
+  return data.user
 }
 
 export interface AdminUserUpdate {
-  display_name?: string
-  is_active?: boolean
-  is_admin?: boolean
+  displayName?: string
+  isActive?: boolean
+  isAdmin?: boolean
 }
 
-export async function updateUser(userId: number, data: AdminUserUpdate): Promise<AdminUser> {
-  return api.patch(`/admin/users/${userId}`, data)
+export async function updateUser(userId: number, data: AdminUserUpdate): Promise<AdminUserDetail> {
+  const resp = await api.patch<{ user: AdminUserDetail }>(`/admin/users/${userId}`, data)
+  return resp.user
 }
 
-export async function deleteUser(userId: number): Promise<void> {
-  return api.delete(`/admin/users/${userId}`)
+export async function deleteUser(userId: number): Promise<AdminUserDetail> {
+  const resp = await api.delete<{ user: AdminUserDetail }>(`/admin/users/${userId}`)
+  return resp.user
 }
 
-export async function resetUserPassword(userId: number): Promise<{ password: string }> {
+export async function resetUserPassword(userId: number): Promise<{ status: string; temporaryPassword: string }> {
   return api.post(`/admin/users/${userId}/reset-password`)
 }
 
 // ── System Config ──
 
-export interface SystemConfig {
-  registration_enabled: boolean
-  default_quota_mb: number
-  rate_limit_multiplier: number
-  [key: string]: unknown
+export interface SystemConfigEntry {
+  key: string
+  value: boolean | number
+  updatedAt?: string | null
+  updatedBy?: number | null
 }
 
-export async function getConfig(): Promise<SystemConfig> {
+export interface SystemConfigResponse {
+  config: Record<string, SystemConfigEntry>
+}
+
+export interface SystemConfigUpdate {
+  registrationEnabled?: boolean
+  defaultQuotaMb?: number
+  rateLimitMultiplier?: number
+}
+
+export async function getConfig(): Promise<SystemConfigResponse> {
   return api.get('/admin/config')
 }
 
-export async function updateConfig(data: Partial<SystemConfig>): Promise<SystemConfig> {
+export async function updateConfig(data: SystemConfigUpdate): Promise<SystemConfigResponse> {
   return api.patch('/admin/config', data)
 }
 
@@ -96,19 +115,18 @@ export async function updateConfig(data: Partial<SystemConfig>): Promise<SystemC
 
 export interface AuditLog {
   id: number
-  user_id: number | null
+  userId: number | null
   action: string
-  detail: Record<string, unknown> | null
+  detail: Record<string, unknown>
   ip: string | null
-  created_at: string
-  username?: string
+  createdAt: string
 }
 
 export interface AuditLogListParams {
   limit?: number
   offset?: number
   action?: string
-  user_id?: number
+  userId?: number
   from?: string
   to?: string
 }
@@ -125,7 +143,7 @@ export async function getAuditLogs(params: AuditLogListParams = {}): Promise<Aud
   if (params.limit != null) qs.set('limit', String(params.limit))
   if (params.offset != null) qs.set('offset', String(params.offset))
   if (params.action) qs.set('action', params.action)
-  if (params.user_id != null) qs.set('user_id', String(params.user_id))
+  if (params.userId != null) qs.set('userId', String(params.userId))
   if (params.from) qs.set('from', params.from)
   if (params.to) qs.set('to', params.to)
   const query = qs.toString()

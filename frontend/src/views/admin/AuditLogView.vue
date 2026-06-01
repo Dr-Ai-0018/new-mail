@@ -64,12 +64,11 @@ function actionColor(action: string): string {
       <div v-for="log in admin.auditLogs" :key="log.id" class="al-item">
         <div class="al-item-left">
           <span class="al-action-badge" :data-color="actionColor(log.action)">{{ log.action }}</span>
-          <span v-if="log.username" class="al-user">{{ log.username }}</span>
-          <span v-else-if="log.user_id" class="al-user">User #{{ log.user_id }}</span>
+          <span v-if="log.userId" class="al-user">User #{{ log.userId }}</span>
         </div>
         <div class="al-item-right">
           <span v-if="log.ip" class="al-ip">{{ log.ip }}</span>
-          <span class="al-time">{{ formatDateTime(log.created_at) }}</span>
+          <span class="al-time">{{ formatDateTime(log.createdAt) }}</span>
         </div>
       </div>
     </div>

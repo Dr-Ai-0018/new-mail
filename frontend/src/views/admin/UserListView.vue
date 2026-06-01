@@ -29,15 +29,15 @@ const currentPage = () => Math.floor((admin.usersParams.offset ?? 0) / (admin.us
 const totalPages = () => Math.ceil(admin.usersTotal / (admin.usersParams.limit ?? 20))
 
 async function toggleActive(user: AdminUser) {
-  if (user.is_active) {
+  if (user.isActive) {
     confirmAction.value = { type: 'disable', user }
   } else {
-    await admin.updateUser(user.id, { is_active: true })
+    await admin.updateUser(user.id, { isActive: true })
   }
 }
 
 async function toggleAdmin(user: AdminUser) {
-  await admin.updateUser(user.id, { is_admin: !user.is_admin })
+  await admin.updateUser(user.id, { isAdmin: !user.isAdmin })
 }
 
 async function handleResetPassword(user: AdminUser) {
@@ -53,7 +53,7 @@ async function confirmDisable() {
 async function confirmResetPassword() {
   if (!confirmAction.value) return
   const result = await admin.resetPassword(confirmAction.value.user.id)
-  confirmAction.value = { ...confirmAction.value, newPassword: result.password }
+  confirmAction.value = { ...confirmAction.value, newPassword: result.temporaryPassword }
 }
 
 function formatDate(dateStr: string): string {
@@ -98,29 +98,29 @@ function formatDate(dateStr: string): string {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="user in admin.users" :key="user.id" :class="{ disabled: !user.is_active }">
+        <tr v-for="user in admin.users" :key="user.id" :class="{ disabled: !user.isActive }">
           <td class="ul-user-cell">
-            <div class="ul-user-avatar">{{ (user.display_name || user.username).slice(0, 2).toUpperCase() }}</div>
+            <div class="ul-user-avatar">{{ (user.displayName || user.username).slice(0, 2).toUpperCase() }}</div>
             <div>
-              <div class="ul-user-name">{{ user.display_name || user.username }}</div>
+              <div class="ul-user-name">{{ user.displayName || user.username }}</div>
               <div class="ul-user-email">{{ user.email }}</div>
             </div>
           </td>
           <td>
-            <span class="ul-badge" :class="user.is_active ? 'active' : 'inactive'">
-              {{ user.is_active ? 'Active' : 'Disabled' }}
+            <span class="ul-badge" :class="user.isActive ? 'active' : 'inactive'">
+              {{ user.isActive ? 'Active' : 'Disabled' }}
             </span>
           </td>
           <td>
-            <span class="ul-badge" :class="user.is_admin ? 'admin' : 'user'">
-              {{ user.is_admin ? 'Admin' : 'User' }}
+            <span class="ul-badge" :class="user.isAdmin ? 'admin' : 'user'">
+              {{ user.isAdmin ? 'Admin' : 'User' }}
             </span>
           </td>
-          <td class="ul-date">{{ formatDate(user.created_at) }}</td>
+          <td class="ul-date">{{ formatDate(user.createdAt) }}</td>
           <td class="ul-actions">
             <button title="Toggle active" @click="toggleActive(user)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path v-if="user.is_active" d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line v-if="user.is_active" x1="12" y1="2" x2="12" y2="12" />
+                <path v-if="user.isActive" d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line v-if="user.isActive" x1="12" y1="2" x2="12" y2="12" />
                 <path v-else d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline v-else points="22 4 12 14.01 9 11.01" />
               </svg>
             </button>

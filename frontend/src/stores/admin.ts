@@ -4,9 +4,11 @@ import * as adminApi from '@/api/admin'
 import type {
   DashboardStats,
   AdminUser,
+  AdminUserDetail,
   AdminUserListParams,
   AdminUserUpdate,
-  SystemConfig,
+  SystemConfigResponse,
+  SystemConfigUpdate,
   AuditLog,
   AuditLogListParams,
 } from '@/api/admin'
@@ -32,7 +34,7 @@ export const useAdminStore = defineStore('admin', () => {
   const usersTotal = ref(0)
   const usersLoading = ref(false)
   const usersParams = ref<AdminUserListParams>({ limit: 20, offset: 0, sort_by: 'created_at', sort_order: 'desc' })
-  const selectedUser = ref<AdminUser | null>(null)
+  const selectedUser = ref<AdminUserDetail | null>(null)
 
   async function fetchUsers(params?: AdminUserListParams) {
     if (params) usersParams.value = { ...usersParams.value, ...params }
@@ -67,9 +69,9 @@ export const useAdminStore = defineStore('admin', () => {
   }
 
   async function disableUser(userId: number) {
-    await adminApi.deleteUser(userId)
+    const updated = await adminApi.deleteUser(userId)
     const idx = users.value.findIndex((u) => u.id === userId)
-    if (idx >= 0) users.value[idx]!.is_active = false
+    if (idx >= 0) users.value[idx] = updated
   }
 
   async function resetPassword(userId: number) {
@@ -77,23 +79,23 @@ export const useAdminStore = defineStore('admin', () => {
   }
 
   // ── Config ──
-  const config = ref<SystemConfig | null>(null)
+  const configData = ref<SystemConfigResponse | null>(null)
   const configLoading = ref(false)
 
   async function fetchConfig() {
     configLoading.value = true
     try {
-      config.value = await adminApi.getConfig()
+      configData.value = await adminApi.getConfig()
     } catch {
-      config.value = null
+      configData.value = null
     } finally {
       configLoading.value = false
     }
   }
 
-  async function saveConfig(data: Partial<SystemConfig>) {
-    config.value = await adminApi.updateConfig(data)
-    return config.value
+  async function saveConfig(data: SystemConfigUpdate) {
+    configData.value = await adminApi.updateConfig(data)
+    return configData.value
   }
 
   // ── Audit Logs ──
@@ -131,7 +133,7 @@ export const useAdminStore = defineStore('admin', () => {
     updateUser,
     disableUser,
     resetPassword,
-    config,
+    configData,
     configLoading,
     fetchConfig,
     saveConfig,

@@ -11,12 +11,17 @@ const registrationEnabled = ref(true)
 const defaultQuotaMb = ref(1024)
 const rateLimitMultiplier = ref(1.0)
 
+function extractConfigValue<T>(key: string, fallback: T): T {
+  const entry = admin.configData?.config?.[key]
+  return entry ? (entry.value as T) : fallback
+}
+
 onMounted(async () => {
   await admin.fetchConfig()
-  if (admin.config) {
-    registrationEnabled.value = admin.config.registration_enabled
-    defaultQuotaMb.value = admin.config.default_quota_mb
-    rateLimitMultiplier.value = admin.config.rate_limit_multiplier
+  if (admin.configData) {
+    registrationEnabled.value = extractConfigValue('registration_enabled', true)
+    defaultQuotaMb.value = extractConfigValue('default_quota_mb', 1024)
+    rateLimitMultiplier.value = extractConfigValue('rate_limit_multiplier', 1.0)
   }
 })
 
@@ -25,9 +30,9 @@ async function handleSave() {
   saved.value = false
   try {
     await admin.saveConfig({
-      registration_enabled: registrationEnabled.value,
-      default_quota_mb: defaultQuotaMb.value,
-      rate_limit_multiplier: rateLimitMultiplier.value,
+      registrationEnabled: registrationEnabled.value,
+      defaultQuotaMb: defaultQuotaMb.value,
+      rateLimitMultiplier: rateLimitMultiplier.value,
     })
     saved.value = true
     setTimeout(() => { saved.value = false }, 3000)

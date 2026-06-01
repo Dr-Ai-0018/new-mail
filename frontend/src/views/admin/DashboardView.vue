@@ -20,23 +20,23 @@ onMounted(() => {
     <div v-else-if="admin.dashboard" class="dash-grid">
       <div class="dash-card">
         <div class="dash-card-label">Total Users</div>
-        <div class="dash-card-value">{{ admin.dashboard.total_users }}</div>
+        <div class="dash-card-value">{{ admin.dashboard.totalUsers }}</div>
       </div>
       <div class="dash-card">
         <div class="dash-card-label">Active Users</div>
-        <div class="dash-card-value">{{ admin.dashboard.active_users }}</div>
+        <div class="dash-card-value">{{ admin.dashboard.activeUsers }}</div>
       </div>
       <div class="dash-card">
         <div class="dash-card-label">Registered Today</div>
-        <div class="dash-card-value">{{ admin.dashboard.today_registered }}</div>
+        <div class="dash-card-value">{{ admin.dashboard.todayRegistered }}</div>
       </div>
-      <div v-if="admin.dashboard.total_emails_sent != null" class="dash-card">
+      <div class="dash-card">
         <div class="dash-card-label">Emails Sent</div>
-        <div class="dash-card-value">{{ admin.dashboard.total_emails_sent }}</div>
+        <div class="dash-card-value">{{ admin.dashboard.totalEmailsSent }}</div>
       </div>
-      <div v-if="admin.dashboard.db_size_mb != null" class="dash-card">
+      <div v-if="admin.dashboard.dbSizeMb != null" class="dash-card">
         <div class="dash-card-label">Database Size</div>
-        <div class="dash-card-value">{{ admin.dashboard.db_size_mb }} MB</div>
+        <div class="dash-card-value">{{ admin.dashboard.dbSizeMb }} MB</div>
       </div>
     </div>
 
