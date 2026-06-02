@@ -394,10 +394,11 @@ async function selectEmail(email: EmailSummary) {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 7px 10px 7px 12px;
   background: var(--c-primary-soft);
-  border-radius: 9px;
-  margin: 4px 6px 2px;
+  border: 1px solid var(--c-primary-ring);
+  border-radius: 10px;
+  margin: 4px 6px 4px;
   position: relative;
   z-index: 2;
 }
@@ -412,8 +413,8 @@ async function selectEmail(email: EmailSummary) {
   user-select: none;
 }
 .batch-selectall input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   accent-color: var(--c-primary);
   cursor: pointer;
 }
@@ -436,8 +437,12 @@ async function selectEmail(email: EmailSummary) {
   transition: background 0.08s, color 0.08s;
 }
 .batch-actions button:hover {
-  background: var(--c-hover);
-  color: var(--c-t0);
+  background: var(--c-bg2);
+  color: var(--c-primary-text);
+  box-shadow: var(--c-card-shadow2);
+}
+.batch-actions button:active {
+  transform: scale(0.9);
 }
 .batch-actions button svg {
   width: 13px;
@@ -465,16 +470,24 @@ async function selectEmail(email: EmailSummary) {
 }
 
 .em-checkbox {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   accent-color: var(--c-primary);
   cursor: pointer;
   flex-shrink: 0;
-  margin-right: 8px;
+  margin-right: 9px;
   float: left;
   margin-top: 2px;
 }
 .em.batch-selected {
   background: var(--c-primary-soft);
+}
+.em.batch-selected::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1.5px var(--c-primary-ring);
+  pointer-events: none;
 }
 </style>
