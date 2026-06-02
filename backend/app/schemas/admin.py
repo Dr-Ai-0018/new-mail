@@ -73,8 +73,12 @@ class SystemConfigResponse(AdminBaseModel):
 
 
 class SystemConfigUpdateRequest(AdminBaseModel):
+    model_config = {
+        **AdminBaseModel.model_config,
+        "extra": "forbid",
+    }
+
     registration_enabled: bool | None = Field(default=None, alias="registrationEnabled")
-    default_quota_mb: int | None = Field(default=None, alias="defaultQuotaMb", ge=1, le=102400)
     rate_limit_multiplier: float | None = Field(default=None, alias="rateLimitMultiplier", ge=0.1, le=10.0)
 
 

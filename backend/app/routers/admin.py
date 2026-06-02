@@ -31,7 +31,12 @@ from app.security.password import hash_password
 from app.security.token_store import revoke_refresh_tokens
 from app.services.audit import log_audit
 from app.services.stalwart_admin import stalwart_admin
-from app.services.system_config import DEFAULT_SYSTEM_CONFIG, get_system_config_map, get_system_config_rows
+from app.services.system_config import (
+    DEFAULT_SYSTEM_CONFIG,
+    clear_system_config_cache,
+    get_system_config_rows,
+    set_rate_limit_multiplier_cache,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -52,6 +57,20 @@ def _client_ip(request: Request) -> str | None:
 
 def _temporary_password() -> str:
     return f"Temp{secrets.token_urlsafe(9)}1"
+
+
+async def _build_config_response(db: AsyncSession) -> SystemConfigResponse:
+    rows = await get_system_config_rows(db)
+    payload: dict[str, SystemConfigEntry] = {}
+    for key, default_value in DEFAULT_SYSTEM_CONFIG.items():
+        row = rows.get(key)
+        payload[key] = SystemConfigEntry(
+            key=key,
+            value=row.value if row else default_value,
+            updatedAt=row.updated_at if row else None,
+            updatedBy=row.updated_by if row else None,
+        )
+    return SystemConfigResponse(config=payload)
 
 
 @router.get("/users", response_model=AdminUserListResponse)
@@ -212,17 +231,7 @@ async def get_admin_config(
     db: AsyncSession = Depends(get_db),
     _: None = rate_limit("admin-config-get", 60, 60, scope="user"),
 ):
-    rows = await get_system_config_rows(db)
-    payload: dict[str, SystemConfigEntry] = {}
-    for key, default_value in DEFAULT_SYSTEM_CONFIG.items():
-        row = rows.get(key)
-        payload[key] = SystemConfigEntry(
-            key=key,
-            value=row.value if row else default_value,
-            updatedAt=row.updated_at if row else None,
-            updatedBy=row.updated_by if row else None,
-        )
-    return {"config": payload}
+    return await _build_config_response(db)
 
 
 @router.patch("/config", response_model=SystemConfigResponse)
@@ -245,6 +254,10 @@ async def patch_admin_config(
             row.value = value
             row.updated_by = admin.id
     await db.commit()
+    if "rate_limit_multiplier" in updates:
+        await set_rate_limit_multiplier_cache(updates["rate_limit_multiplier"])
+    else:
+        clear_system_config_cache()
     await log_audit(
         db,
         action="admin.config_update",
@@ -253,7 +266,7 @@ async def patch_admin_config(
         ip=_client_ip(request),
         commit=True,
     )
-    return await get_admin_config(admin=admin, db=db, _=None)
+    return await _build_config_response(db)
 
 
 @router.get("/dashboard", response_model=DashboardResponse)

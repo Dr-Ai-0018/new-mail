@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
 from app.exceptions import StalwartError
@@ -52,10 +53,9 @@ async def register(
         raise HTTPException(status_code=400, detail="Username already taken")
 
     email = f"{req.username}@example.com"
-    from app.config import settings as app_settings
     first_user_count = await db.execute(select(func.count()).select_from(User))
     is_first_user = first_user_count.scalar_one() == 0
-    is_configured_admin = bool(app_settings.admin_username) and req.username == app_settings.admin_username
+    is_configured_admin = bool(settings.admin_username) and req.username == settings.admin_username
     is_bootstrap_admin = is_first_user or is_configured_admin
 
     # 在 Stalwart 创建邮箱账户
@@ -145,12 +145,12 @@ async def login(
         raise HTTPException(status_code=403, detail="Account disabled")
 
     # 如果 .env 配置了 ADMIN_USERNAME 且匹配，自动提升为管理员
-    from app.config import settings as app_settings
     if (
-        app_settings.admin_username
-        and user.username == app_settings.admin_username
+        settings.admin_username
+        and user.username == settings.admin_username
         and not user.is_admin
     ):
+        # ADMIN_USERNAME 是管理员自举兜底，避免早期数据漏标导致超管被锁在后台外。
         user.is_admin = True
         await db.commit()
         await db.refresh(user)

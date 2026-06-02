@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import pytest
 from sqlalchemy import func, select
+from starlette.status import HTTP_429_TOO_MANY_REQUESTS
 
 from app.models.audit_log import AuditLog
-from app.models.system_config import SystemConfig
+from app.services import system_config as system_config_service
+from app.services.system_config import clear_system_config_cache, get_rate_limit_multiplier
 
 
 @pytest.mark.asyncio
@@ -86,14 +88,16 @@ async def test_admin_reset_password_and_config_flow(admin_authed_client, client,
 
     config_after = await admin_authed_client.patch("/api/v1/admin/config", json={
         "registrationEnabled": False,
-        "defaultQuotaMb": 2048,
         "rateLimitMultiplier": 1.5,
     })
     assert config_after.status_code == 200
     config = config_after.json()["config"]
     assert config["registration_enabled"]["value"] is False
-    assert config["default_quota_mb"]["value"] == 2048
     assert config["rate_limit_multiplier"]["value"] == 1.5
+    assert "default_quota_mb" not in config
+
+    rejected = await admin_authed_client.patch("/api/v1/admin/config", json={"defaultQuotaMb": 2048})
+    assert rejected.status_code == 422
 
 
 @pytest.mark.asyncio
@@ -113,3 +117,57 @@ async def test_admin_dashboard_and_audit_logs(admin_authed_client, session_facto
     async with session_factory() as session:
         count = (await session.execute(select(func.count()).select_from(AuditLog))).scalar_one()
         assert count >= 1
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_multiplier_takes_effect(client, admin_access_token):
+    clear_system_config_cache()
+
+    updated = await client.patch(
+        "/api/v1/admin/config",
+        json={"rateLimitMultiplier": 2.0},
+        headers={"Authorization": f"Bearer {admin_access_token}"},
+    )
+    assert updated.status_code == 200
+
+    statuses: list[int] = []
+    for _ in range(10):
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"username": "ghost", "password": "StrongPass1"},
+        )
+        statuses.append(response.status_code)
+
+    blocked = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "ghost", "password": "StrongPass1"},
+    )
+    assert statuses == [401] * 10
+    assert blocked.status_code == HTTP_429_TOO_MANY_REQUESTS
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_multiplier_falls_back_to_database_when_caches_miss(
+    client,
+    admin_access_token,
+    fake_redis,
+    session_factory,
+    monkeypatch,
+):
+    monkeypatch.setattr(system_config_service, "async_session", session_factory)
+
+    updated = await client.patch(
+        "/api/v1/admin/config",
+        json={"rateLimitMultiplier": 2.5},
+        headers={"Authorization": f"Bearer {admin_access_token}"},
+    )
+    assert updated.status_code == 200
+
+    clear_system_config_cache()
+    await fake_redis.delete("system_config:rate_limit_multiplier")
+
+    multiplier = await get_rate_limit_multiplier()
+    assert multiplier == 2.5
+
+    cached = await fake_redis.get("system_config:rate_limit_multiplier")
+    assert cached == "2.5"
