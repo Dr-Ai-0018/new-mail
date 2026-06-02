@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { api } from '@/api/client'
+import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -66,12 +67,21 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   if (to.meta.auth && !api.isAuthenticated) {
     return { name: 'login' }
   }
   if (to.meta.guest && api.isAuthenticated) {
     return { name: 'mail', params: { folder: 'inbox' } }
+  }
+  if (to.meta.admin) {
+    const auth = useAuthStore()
+    if (!auth.user && api.isAuthenticated) {
+      await auth.fetchUser()
+    }
+    if (!auth.user?.is_admin) {
+      return { name: 'mail', params: { folder: 'inbox' } }
+    }
   }
 })
 

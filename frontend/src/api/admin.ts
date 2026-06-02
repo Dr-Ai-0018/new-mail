@@ -99,7 +99,6 @@ export interface SystemConfigResponse {
 
 export interface SystemConfigUpdate {
   registrationEnabled?: boolean
-  defaultQuotaMb?: number
   rateLimitMultiplier?: number
 }
 

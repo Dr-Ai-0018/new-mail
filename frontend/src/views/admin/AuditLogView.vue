@@ -52,6 +52,10 @@ function actionColor(action: string): string {
       </select>
     </div>
 
+    <div v-if="admin.auditError" class="al-alert">
+      {{ admin.auditError }}
+    </div>
+
     <div v-if="admin.auditLoading" class="al-loading">
       <div v-for="i in 5" :key="i" class="al-row-skeleton" />
     </div>
@@ -109,6 +113,16 @@ function actionColor(action: string): string {
   font-family: var(--font);
   outline: none;
   cursor: pointer;
+}
+
+.al-alert {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(229, 72, 77, 0.18);
+  border-radius: 10px;
+  background: rgba(229, 72, 77, 0.08);
+  color: var(--c-danger);
+  font-size: 12.5px;
 }
 
 .al-list {

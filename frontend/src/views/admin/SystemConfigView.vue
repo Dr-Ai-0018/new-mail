@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 
 const admin = useAdminStore()
@@ -8,7 +8,6 @@ const saved = ref(false)
 
 // Local form state
 const registrationEnabled = ref(true)
-const defaultQuotaMb = ref(1024)
 const rateLimitMultiplier = ref(1.0)
 
 function extractConfigValue<T>(key: string, fallback: T): T {
@@ -20,7 +19,6 @@ onMounted(async () => {
   await admin.fetchConfig()
   if (admin.configData) {
     registrationEnabled.value = extractConfigValue('registration_enabled', true)
-    defaultQuotaMb.value = extractConfigValue('default_quota_mb', 1024)
     rateLimitMultiplier.value = extractConfigValue('rate_limit_multiplier', 1.0)
   }
 })
@@ -31,7 +29,6 @@ async function handleSave() {
   try {
     await admin.saveConfig({
       registrationEnabled: registrationEnabled.value,
-      defaultQuotaMb: defaultQuotaMb.value,
       rateLimitMultiplier: rateLimitMultiplier.value,
     })
     saved.value = true
@@ -49,6 +46,10 @@ async function handleSave() {
     <div v-if="admin.configLoading" class="cfg-loading">Loading...</div>
 
     <div v-else class="cfg-form">
+      <div v-if="admin.configError" class="cfg-alert">
+        {{ admin.configError }}
+      </div>
+
       <div class="cfg-section">
         <h3>Registration</h3>
         <label class="cfg-toggle">
@@ -59,10 +60,9 @@ async function handleSave() {
 
       <div class="cfg-section">
         <h3>Quotas</h3>
-        <label class="cfg-field">
-          <span class="cfg-label">Default storage quota (MB)</span>
-          <input type="number" v-model.number="defaultQuotaMb" min="0" class="cfg-input" />
-        </label>
+        <p class="cfg-note">
+          Default mailbox quotas are hidden for now until backend quota provisioning is wired to Stalwart.
+        </p>
       </div>
 
       <div class="cfg-section">
@@ -127,10 +127,24 @@ async function handleSave() {
   height: 16px;
   accent-color: var(--c-primary);
 }
+.cfg-alert {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border: 1px solid rgba(229, 72, 77, 0.18);
+  border-radius: 10px;
+  background: rgba(229, 72, 77, 0.08);
+  color: var(--c-danger);
+  font-size: 12.5px;
+}
 .cfg-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+.cfg-note {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--c-t3);
 }
 .cfg-label {
   font-size: 12.5px;

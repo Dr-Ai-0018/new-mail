@@ -17,6 +17,10 @@ onMounted(() => {
       <div v-for="i in 4" :key="i" class="dash-card-skeleton" />
     </div>
 
+    <div v-else-if="admin.dashboardError" class="dash-error">
+      <p>{{ admin.dashboardError }}</p>
+    </div>
+
     <div v-else-if="admin.dashboard" class="dash-grid">
       <div class="dash-card">
         <div class="dash-card-label">Total Users</div>
@@ -41,7 +45,7 @@ onMounted(() => {
     </div>
 
     <div v-else class="dash-error">
-      <p>Failed to load dashboard data</p>
+      <p>No dashboard data available</p>
     </div>
   </div>
 </template>

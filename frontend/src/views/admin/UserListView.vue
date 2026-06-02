@@ -79,6 +79,10 @@ function formatDate(dateStr: string): string {
       />
     </div>
 
+    <div v-if="admin.usersError || admin.userActionError" class="ul-alert">
+      {{ admin.usersError || admin.userActionError }}
+    </div>
+
     <div v-if="admin.usersLoading" class="ul-loading">
       <div v-for="i in 5" :key="i" class="ul-row-skeleton" />
     </div>
@@ -120,8 +124,14 @@ function formatDate(dateStr: string): string {
           <td class="ul-actions">
             <button title="Toggle active" @click="toggleActive(user)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path v-if="user.isActive" d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line v-if="user.isActive" x1="12" y1="2" x2="12" y2="12" />
-                <path v-else d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline v-else points="22 4 12 14.01 9 11.01" />
+                <template v-if="user.isActive">
+                  <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+                  <line x1="12" y1="2" x2="12" y2="12" />
+                </template>
+                <template v-else>
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                  <polyline points="22 4 12 14.01 9 11.01" />
+                </template>
               </svg>
             </button>
             <button title="Toggle admin" @click="toggleAdmin(user)">
@@ -243,6 +253,16 @@ function formatDate(dateStr: string): string {
   font-family: var(--font);
 }
 .ul-search-input::placeholder { color: var(--c-t4); }
+
+.ul-alert {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(229, 72, 77, 0.18);
+  border-radius: 10px;
+  background: rgba(229, 72, 77, 0.08);
+  color: var(--c-danger);
+  font-size: 12.5px;
+}
 
 .ul-table {
   width: 100%;
