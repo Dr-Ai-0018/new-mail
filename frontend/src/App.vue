@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import ToastContainer from '@/components/ToastContainer.vue'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -20,4 +21,5 @@ onMounted(async () => {
     <RouterView />
   </AppLayout>
   <RouterView v-else />
+  <ToastContainer />
 </template>

@@ -5,7 +5,10 @@ import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
 import * as emailApi from '@/api/emails'
 import * as usersApi from '@/api/users'
+import { useToast } from '@/composables/useToast'
 import type { AttachmentUpload } from '@/types'
+
+const toast = useToast()
 
 // 懒加载富文本编辑器：tiptap 体积大，仅在撰写弹窗打开时才加载，不进首屏 bundle
 const RichTextEditor = defineAsyncComponent(() => import('./RichTextEditor.vue'))
@@ -276,7 +279,7 @@ async function handleSend() {
     localStorage.removeItem(DRAFT_KEY)
     stopDraftTimer()
     ui.composeOpen = false
-    showToast('Email sent successfully')
+    toast.success('Email sent successfully')
   } catch (e: unknown) {
     const err = e as { message?: string; detail?: string }
     error.value = err.message ?? err.detail ?? 'Failed to send email'
@@ -285,44 +288,6 @@ async function handleSend() {
   }
 }
 
-function showToast(message: string) {
-  const container = document.getElementById('toast-container')
-    ?? createToastContainer()
-
-  const toast = document.createElement('div')
-  toast.className = 'toast'
-
-  // 安全构建 DOM，避免 innerHTML XSS
-  const icon = document.createElement('div')
-  icon.className = 'toast-icon success'
-  icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>'
-
-  const span = document.createElement('span')
-  span.textContent = message
-
-  const progress = document.createElement('div')
-  progress.className = 'toast-progress'
-  const bar = document.createElement('div')
-  bar.className = 'toast-progress-bar'
-  progress.appendChild(bar)
-
-  toast.appendChild(icon)
-  toast.appendChild(span)
-  toast.appendChild(progress)
-  container.appendChild(toast)
-  setTimeout(() => {
-    toast.classList.add('hide')
-    setTimeout(() => toast.remove(), 300)
-  }, 3000)
-}
-
-function createToastContainer(): HTMLElement {
-  const el = document.createElement('div')
-  el.id = 'toast-container'
-  el.className = 'toast-container'
-  document.body.appendChild(el)
-  return el
-}
 </script>
 
 <template>
@@ -788,67 +753,5 @@ function createToastContainer(): HTMLElement {
 }
 @keyframes spin {
   to { transform: rotate(360deg); }
-}
-</style>
-
-<style>
-/* Toast — global styles (not scoped, used by showToast) */
-.toast-container {
-  position: fixed;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 300;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: center;
-  pointer-events: none;
-}
-.toast {
-  padding: 10px 18px;
-  background: var(--c-bg2);
-  border: 1px solid var(--c-border2);
-  border-radius: 10px;
-  box-shadow: var(--c-float-shadow);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--c-t1);
-  font-weight: 480;
-  animation: toastIn 0.4s var(--spring);
-  backdrop-filter: blur(12px);
-  position: relative;
-  pointer-events: auto;
-}
-.toast.hide { animation: toastOut 0.3s var(--ease) forwards; }
-.toast-icon {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.toast-icon.success { background: var(--c-success-soft); color: var(--c-success); }
-.toast-icon.error { background: rgba(229, 72, 77, 0.08); color: var(--c-danger); }
-.toast-icon svg { width: 12px; height: 12px; }
-.toast-progress {
-  position: absolute;
-  bottom: 0;
-  left: 12px;
-  right: 12px;
-  height: 2px;
-  background: var(--c-border);
-  border-radius: 1px;
-  overflow: hidden;
-}
-.toast-progress-bar {
-  height: 100%;
-  background: var(--c-success);
-  border-radius: 1px;
-  animation: progressShrink 3s linear forwards;
 }
 </style>
