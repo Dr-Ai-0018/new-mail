@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue'
+import { ref, watch, onUnmounted, defineAsyncComponent } from 'vue'
 import DOMPurify from 'dompurify'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
 import * as emailApi from '@/api/emails'
 import type { AttachmentUpload } from '@/types'
-import RichTextEditor from './RichTextEditor.vue'
+
+// 懒加载富文本编辑器：tiptap 体积大，仅在撰写弹窗打开时才加载，不进首屏 bundle
+const RichTextEditor = defineAsyncComponent(() => import('./RichTextEditor.vue'))
 
 const ui = useUiStore()
 const auth = useAuthStore()
