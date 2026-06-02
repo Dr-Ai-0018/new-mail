@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, defineAsyncComponent } from 'vue'
+import { computed, ref, watch, defineAsyncComponent } from 'vue'
 import DOMPurify from 'dompurify'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
@@ -73,40 +73,9 @@ const formattedDate = computed(() => {
   })
 })
 
-const sanitizedBodyHtml = computed(() => {
-  if (!email.value?.bodyValues) return ''
-
-  let raw = ''
-  const htmlParts = email.value.htmlBody
-  if (htmlParts?.length) {
-    const partId = htmlParts[0]?.partId
-    if (partId && email.value.bodyValues[partId]) {
-      raw = email.value.bodyValues[partId]!.value
-    }
-  }
-
-  if (!raw) {
-    const textParts = email.value.textBody
-    if (textParts?.length) {
-      const partId = textParts[0]?.partId
-      if (partId && email.value.bodyValues[partId]) {
-        const text = email.value.bodyValues[partId]!.value
-        raw = text
-          .split('\n')
-          .map((line) => `<p>${escapeHtml(line) || '&nbsp;'}</p>`)
-          .join('')
-      }
-    }
-  }
-
-  if (!raw) return ''
-
-  // 安全加固配置：
-  // - FORBID_TAGS: 阻止 style/meta/base/link/svg/math 等（CSS exfiltration / URL 劫持 / SVG XSS）
-  // - FORBID_ATTR: id/name（DOM Clobbering）、style（CSS url() 外泄）
-  //   DOMPurify 默认已剥离全部 on* 事件属性，无需显式列出
-  // - afterSanitizeAttributes hook（模块顶部注册）阻止外部图片 tracking pixel
-  return DOMPurify.sanitize(raw, {
+// 安全加固的 DOMPurify 配置（详见原注释：阻止 style/meta/svg、id/name/style、外部图片）
+function sanitize(html: string): string {
+  return DOMPurify.sanitize(html, {
     FORBID_TAGS: [
       'script', 'iframe', 'object', 'embed', 'form',
       'style', 'meta', 'base', 'link', 'svg', 'math',
@@ -116,7 +85,69 @@ const sanitizedBodyHtml = computed(() => {
     ADD_ATTR: ['target', 'rel'],
     ALLOW_DATA_ATTR: false,
   })
+}
+
+function textToHtml(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => `<p>${escapeHtml(line) || '&nbsp;'}</p>`)
+    .join('')
+}
+
+// 引用历史边界：以 > 开头、或"原邮件/Original Message"分隔线、或"…写道:"/"On … wrote:"
+const QUOTE_BOUNDARY = /^\s*(?:>|-{2,}\s*(?:Original Message|Forwarded Message|回复的原邮件|转发的原邮件|原始邮件|原邮件)\s*-{2,}|(?:On .+wrote:|在[\s\S]*?写道)[:：]?\s*$)/
+
+function stripQuoteMarkers(line: string): string {
+  return line.replace(/^\s*(?:>\s?)+/, '')
+}
+
+const rawBodyInfo = computed<{ raw: string; isHtml: boolean }>(() => {
+  if (!email.value?.bodyValues) return { raw: '', isHtml: false }
+  const htmlParts = email.value.htmlBody
+  if (htmlParts?.length) {
+    const partId = htmlParts[0]?.partId
+    if (partId && email.value.bodyValues[partId]) {
+      return { raw: email.value.bodyValues[partId]!.value, isHtml: true }
+    }
+  }
+  const textParts = email.value.textBody
+  if (textParts?.length) {
+    const partId = textParts[0]?.partId
+    if (partId && email.value.bodyValues[partId]) {
+      return { raw: email.value.bodyValues[partId]!.value, isHtml: false }
+    }
+  }
+  return { raw: '', isHtml: false }
 })
+
+// 主正文（去掉折叠的引用历史）
+const sanitizedBodyHtml = computed(() => {
+  const { raw, isHtml } = rawBodyInfo.value
+  if (!raw) return ''
+  if (isHtml) return sanitize(raw)
+  const lines = raw.split('\n')
+  const idx = lines.findIndex((l) => QUOTE_BOUNDARY.test(l))
+  const mainText = (idx < 0 ? raw : lines.slice(0, idx).join('\n'))
+    .replace(/\n{3,}/g, '\n\n') // 折叠多余空行
+    .replace(/\n+$/, '')
+    .trim()
+  return sanitize(textToHtml(mainText))
+})
+
+// 折叠的引用历史（纯文本邮件才折叠；去掉 > 前缀渲染为引用块）
+const quotedBodyHtml = computed(() => {
+  const { raw, isHtml } = rawBodyInfo.value
+  if (!raw || isHtml) return ''
+  const lines = raw.split('\n')
+  const idx = lines.findIndex((l) => QUOTE_BOUNDARY.test(l))
+  if (idx < 0) return ''
+  const quoted = lines.slice(idx).map(stripQuoteMarkers).join('\n').trim()
+  if (!quoted) return ''
+  return sanitize(textToHtml(quoted))
+})
+
+const quotedExpanded = ref(false)
+watch(() => email.value?.id, () => { quotedExpanded.value = false })
 
 function escapeHtml(str: string): string {
   return str
@@ -377,6 +408,15 @@ function getFileIcon(type: string | null | undefined): string {
     </div>
 
     <div class="rd-body" v-html="sanitizedBodyHtml" />
+
+    <!-- 折叠的引用历史 -->
+    <div v-if="quotedBodyHtml" class="rd-quote">
+      <button class="rd-quote-toggle" :class="{ open: quotedExpanded }" @click="quotedExpanded = !quotedExpanded">
+        <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+        <span>{{ quotedExpanded ? '隐藏引用内容' : '显示引用内容' }}</span>
+      </button>
+      <blockquote v-show="quotedExpanded" class="rd-quoted" v-html="quotedBodyHtml" />
+    </div>
 
     <!-- 线程视图 -->
     <div v-if="emailStore.threadEmails.length > 1" class="rd-thread">
@@ -798,6 +838,37 @@ function getFileIcon(type: string | null | undefined): string {
   0%, 100% { opacity: 0.4; }
   50% { opacity: 0.7; }
 }
+
+/* ── 引用折叠 ── */
+.rd-quote {
+  margin-top: 6px;
+}
+.rd-quote-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--c-border);
+  border-radius: 13px;
+  background: var(--c-bg2);
+  color: var(--c-t3);
+  font-size: 11.5px;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s, border-color 0.1s;
+}
+.rd-quote-toggle:hover { background: var(--c-hover); color: var(--c-t1); border-color: var(--c-border2); }
+.rd-quote-toggle svg { width: 15px; height: 15px; }
+.rd-quote-toggle.open { color: var(--c-t1); }
+.rd-quoted {
+  margin: 10px 0 0;
+  padding: 4px 0 4px 14px;
+  border-left: 2px solid var(--c-border2);
+  color: var(--c-t3);
+  font-size: 13px;
+}
+.rd-quoted :deep(p) { margin: 0 0 2px; }
 
 /* ── 内联回复 ── */
 .rd-reply {
