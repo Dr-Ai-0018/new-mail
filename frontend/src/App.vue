@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
+import ErrorBoundary from '@/components/ErrorBoundary.vue'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -18,8 +19,12 @@ onMounted(async () => {
 
 <template>
   <AppLayout v-if="route.meta.auth">
-    <RouterView />
+    <ErrorBoundary :key="route.path">
+      <RouterView />
+    </ErrorBoundary>
   </AppLayout>
-  <RouterView v-else />
+  <ErrorBoundary v-else :key="route.path">
+    <RouterView />
+  </ErrorBoundary>
   <ToastContainer />
 </template>
