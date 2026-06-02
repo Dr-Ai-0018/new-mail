@@ -15,6 +15,7 @@ dependencies = [
     "fastapi>=0.136.3",
     "h2>=4.3.0",
     "httpx>=0.28.1",
+    "nh3>=0.2.21",
     "pydantic-settings>=2.14.1",
     "pyjwt>=2.13.0",
     "pytest>=8.4.2",

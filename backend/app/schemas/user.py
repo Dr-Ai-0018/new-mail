@@ -1,6 +1,17 @@
 """用户账户管理相关 schema"""
 
+import nh3
 from pydantic import BaseModel, Field, field_validator
+
+ALLOWED_SIGNATURE_HTML_TAGS = {
+    "p", "br", "strong", "b", "em", "i", "u", "s",
+    "ul", "ol", "li", "blockquote", "a", "img",
+}
+ALLOWED_SIGNATURE_HTML_ATTRIBUTES = {
+    "a": {"href", "rel", "target"},
+    "img": {"src", "alt"},
+}
+ALLOWED_SIGNATURE_URL_SCHEMES = {"http", "https", "mailto"}
 
 
 def _contains_control_chars(value: str) -> bool:
@@ -9,6 +20,18 @@ def _contains_control_chars(value: str) -> bool:
 
 def _contains_disallowed_signature_chars(value: str) -> bool:
     return any((ord(char) < 32 and char not in "\n\r\t") for char in value)
+
+
+def sanitize_html_signature(value: str) -> str:
+    if not value:
+        return value
+    return nh3.clean(
+        value,
+        tags=ALLOWED_SIGNATURE_HTML_TAGS,
+        attributes=ALLOWED_SIGNATURE_HTML_ATTRIBUTES,
+        url_schemes=ALLOWED_SIGNATURE_URL_SCHEMES,
+        link_rel=None,
+    )
 
 
 class UserSettingsBase(BaseModel):
@@ -22,6 +45,7 @@ class UserSettings(UserSettingsBase):
     language: str = Field(default="zh-CN", max_length=16)
     timezone: str = Field(default="Asia/Shanghai", max_length=64)
     emails_per_page: int = Field(default=50, alias="emailsPerPage", ge=10, le=100)
+    signature_enabled: bool = Field(default=False, alias="signatureEnabled")
     text_signature: str = Field(default="", alias="textSignature", max_length=5000)
     html_signature: str = Field(default="", alias="htmlSignature", max_length=20000)
 
@@ -39,11 +63,17 @@ class UserSettings(UserSettingsBase):
             raise ValueError("签名包含非法控制字符")
         return value
 
+    @field_validator("html_signature")
+    @classmethod
+    def sanitize_html_signature_value(cls, value: str) -> str:
+        return sanitize_html_signature(value)
+
 
 class UpdateUserSettingsRequest(UserSettingsBase):
     language: str | None = Field(default=None, max_length=16)
     timezone: str | None = Field(default=None, max_length=64)
     emails_per_page: int | None = Field(default=None, alias="emailsPerPage", ge=10, le=100)
+    signature_enabled: bool | None = Field(default=None, alias="signatureEnabled")
     text_signature: str | None = Field(default=None, alias="textSignature", max_length=5000)
     html_signature: str | None = Field(default=None, alias="htmlSignature", max_length=20000)
 
@@ -60,6 +90,13 @@ class UpdateUserSettingsRequest(UserSettingsBase):
         if value is not None and _contains_disallowed_signature_chars(value):
             raise ValueError("签名包含非法控制字符")
         return value
+
+    @field_validator("html_signature")
+    @classmethod
+    def sanitize_optional_html_signature(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return sanitize_html_signature(value)
 
 
 class UserSettingsResponse(UserSettingsBase):

@@ -10,19 +10,29 @@ async def test_get_and_patch_user_settings(authed_client):
     initial = await authed_client.get("/api/v1/users/settings")
     assert initial.status_code == 200
     assert initial.json()["settings"]["emailsPerPage"] == 50
+    assert initial.json()["settings"]["signatureEnabled"] is False
 
     updated = await authed_client.patch("/api/v1/users/settings", json={
         "language": "en-US",
         "timezone": "UTC",
         "emailsPerPage": 25,
+        "signatureEnabled": True,
         "textSignature": "Best regards",
+        "htmlSignature": '<p>Hello <strong>Team</strong><script>alert(1)</script><img src="https://safe.test/a.png" onerror="alert(2)"><a href="javascript:alert(3)" target="_blank">bad</a><a href="https://safe.test" target="_blank" rel="noopener">ok</a></p>',
     })
     assert updated.status_code == 200
     data = updated.json()["settings"]
     assert data["language"] == "en-US"
     assert data["timezone"] == "UTC"
     assert data["emailsPerPage"] == 25
+    assert data["signatureEnabled"] is True
     assert data["textSignature"] == "Best regards"
+    assert data["htmlSignature"] == '<p>Hello <strong>Team</strong><img src="https://safe.test/a.png"><a target="_blank">bad</a><a href="https://safe.test" target="_blank" rel="noopener">ok</a></p>'
+
+    fetched_again = await authed_client.get("/api/v1/users/settings")
+    assert fetched_again.status_code == 200
+    assert fetched_again.json()["settings"]["signatureEnabled"] is True
+    assert fetched_again.json()["settings"]["htmlSignature"] == data["htmlSignature"]
 
 
 @pytest.mark.asyncio
