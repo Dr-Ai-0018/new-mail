@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # AES encryption for app-passwords
     aes_key: str = "change-me-32-byte-aes-key-here!!"  # 必须32字节
 
+    # Admin
+    admin_username: str = ""  # .env 中配置，该用户注册后自动提升为管理员
+
     # CORS
     cors_origins: list[str] = ["http://localhost:5173"]
 

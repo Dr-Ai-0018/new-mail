@@ -52,8 +52,11 @@ async def register(
         raise HTTPException(status_code=400, detail="Username already taken")
 
     email = f"{req.username}@example.com"
+    from app.config import settings as app_settings
     first_user_count = await db.execute(select(func.count()).select_from(User))
-    is_bootstrap_admin = first_user_count.scalar_one() == 0
+    is_first_user = first_user_count.scalar_one() == 0
+    is_configured_admin = bool(app_settings.admin_username) and req.username == app_settings.admin_username
+    is_bootstrap_admin = is_first_user or is_configured_admin
 
     # 在 Stalwart 创建邮箱账户
     try:
@@ -140,6 +143,18 @@ async def login(
             commit=True,
         )
         raise HTTPException(status_code=403, detail="Account disabled")
+
+    # 如果 .env 配置了 ADMIN_USERNAME 且匹配，自动提升为管理员
+    from app.config import settings as app_settings
+    if (
+        app_settings.admin_username
+        and user.username == app_settings.admin_username
+        and not user.is_admin
+    ):
+        user.is_admin = True
+        await db.commit()
+        await db.refresh(user)
+        logger.info("Auto-promoted user %s to admin (ADMIN_USERNAME match)", user.username)
 
     access_token = create_access_token(user.id, user.username, user.token_version)
     refresh_token = create_refresh_token(user.id, user.token_version)
