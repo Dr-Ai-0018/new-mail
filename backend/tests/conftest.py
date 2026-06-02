@@ -20,6 +20,7 @@ from app.models.system_config import SystemConfig
 from app.models.user import User
 from app.redis import close_redis
 from app.security.crypto import encrypt
+from app.services.system_config import clear_system_config_cache
 from app.security.jwt import create_access_token
 from app.security.password import hash_password
 
@@ -216,6 +217,8 @@ def session_factory(test_engine):
 
 @pytest.fixture(autouse=True)
 async def reset_db(session_factory):
+    # 清进程级配置缓存，避免 rate_limit_multiplier 等跨测试污染
+    clear_system_config_cache()
     async with session_factory() as session:
         for table in reversed(Base.metadata.sorted_tables):
             await session.execute(table.delete())

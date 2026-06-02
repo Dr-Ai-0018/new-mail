@@ -31,6 +31,7 @@ def sanitize_html_signature(value: str) -> str:
         attributes=ALLOWED_SIGNATURE_HTML_ATTRIBUTES,
         url_schemes=ALLOWED_SIGNATURE_URL_SCHEMES,
         link_rel=None,
+        clean_content_tags={"script", "style"},
     )
 
 
