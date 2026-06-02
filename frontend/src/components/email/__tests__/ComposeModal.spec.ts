@@ -13,12 +13,30 @@ vi.mock('@/api/emails', () => ({
 
 import * as emailApi from '@/api/emails'
 
+// RichTextEditor 用轻量 stub 替代，避免单元测试依赖 tiptap 真实渲染。
+// 暴露 textarea + getText/isEmpty，使既有 `find('textarea').setValue(...)` 仍可用。
+const RichTextEditorStub = {
+  props: ['modelValue', 'placeholder'],
+  emits: ['update:modelValue'],
+  template:
+    '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)"></textarea>',
+  methods: {
+    getText(): string {
+      return String((this as { modelValue?: string }).modelValue ?? '').replace(/<[^>]*>/g, '')
+    },
+    isEmpty(): boolean {
+      return !(this as { modelValue?: string }).modelValue
+    },
+  },
+}
+
 function mountModal() {
   return mount(ComposeModal, {
     global: {
       stubs: {
         Teleport: true,
         Transition: false,
+        RichTextEditor: RichTextEditorStub,
       },
     },
   })

@@ -1,19 +1,34 @@
 <script setup lang="ts">
 import { ref, watch, onUnmounted } from 'vue'
+import DOMPurify from 'dompurify'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
 import * as emailApi from '@/api/emails'
 import type { AttachmentUpload } from '@/types'
+import RichTextEditor from './RichTextEditor.vue'
 
 const ui = useUiStore()
 const auth = useAuthStore()
 
 const to = ref('')
 const subject = ref('')
-const body = ref('')
+const body = ref('') // HTML 富文本内容
 const sending = ref(false)
 const error = ref('')
 const inReplyToId = ref<string | undefined>(undefined)
+const expanded = ref(false)
+const editorRef = ref<{ getText: () => string; isEmpty: () => boolean } | null>(null)
+
+/** 纯文本（回复/转发 prefill、草稿迁移）转成最简 HTML，保留换行 */
+function plainToHtml(text: string): string {
+  if (!text) return ''
+  if (/<[a-z][\s\S]*>/i.test(text)) return text // 已是 HTML 直接用
+  const esc = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+  return esc.replace(/\n/g, '<br>')
+}
 
 // 附件
 const uploadedAttachments = ref<AttachmentUpload[]>([])
@@ -36,7 +51,10 @@ interface DraftData {
 }
 
 function saveDraftToLocal() {
-  const hasContent = to.value.trim() || subject.value.trim() || body.value.trim()
+  const bodyHasContent = editorRef.value
+    ? !editorRef.value.isEmpty()
+    : !!body.value.replace(/<[^>]*>/g, '').trim()
+  const hasContent = to.value.trim() || subject.value.trim() || bodyHasContent
   if (!hasContent) {
     localStorage.removeItem(DRAFT_KEY)
     draftStatus.value = 'idle'
@@ -109,7 +127,7 @@ watch(() => ui.composeOpen, (open) => {
     if (prefill) {
       to.value = prefill.to ?? ''
       subject.value = prefill.subject ?? ''
-      body.value = prefill.body ?? ''
+      body.value = plainToHtml(prefill.body ?? '')
       inReplyToId.value = prefill.inReplyToId
       hasDraftToRestore.value = false
     } else {
@@ -137,6 +155,7 @@ function reset() {
   dragOver.value = false
   draftStatus.value = 'idle'
   hasDraftToRestore.value = false
+  expanded.value = false
 }
 
 function close() {
@@ -211,10 +230,13 @@ async function handleSend() {
 
   sending.value = true
   try {
+    const htmlBody = DOMPurify.sanitize(body.value)
+    const textBody = editorRef.value?.getText() ?? ''
     await emailApi.sendEmail({
       to: recipients,
       subject: subject.value,
-      text_body: body.value,
+      html_body: htmlBody,
+      text_body: textBody,
       in_reply_to_id: inReplyToId.value,
       attachments: uploadedAttachments.value.length
         ? uploadedAttachments.value
@@ -277,16 +299,30 @@ function createToastContainer(): HTMLElement {
 <template>
   <Teleport to="body">
     <Transition name="overlay">
-      <div v-if="ui.composeOpen" class="compose-overlay" @click.self="close">
+      <div v-if="ui.composeOpen" class="compose-overlay" :class="{ expanded }" @click.self="close">
         <Transition name="modal" appear>
-          <div class="compose-modal">
+          <div class="compose-modal" :class="{ expanded }">
             <div class="compose-header">
               <span class="compose-title">New Message</span>
-              <button class="compose-close" @click="close">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
+              <div class="compose-header-actions">
+                <button
+                  class="compose-expand"
+                  :title="expanded ? '退出全屏' : '全屏'"
+                  @click="expanded = !expanded"
+                >
+                  <svg v-if="!expanded" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                  </svg>
+                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
+                  </svg>
+                </button>
+                <button class="compose-close" title="关闭" @click="close">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
             <!-- 草稿恢复提示 -->
@@ -327,7 +363,8 @@ function createToastContainer(): HTMLElement {
               @dragleave.prevent="dragOver = false"
               @drop.prevent="onDrop"
             >
-              <textarea
+              <RichTextEditor
+                ref="editorRef"
                 v-model="body"
                 placeholder="Write your message..."
               />
@@ -412,6 +449,9 @@ function createToastContainer(): HTMLElement {
   justify-content: center;
   padding: 20px;
 }
+.compose-overlay.expanded {
+  align-items: center;
+}
 
 .overlay-enter-active { transition: opacity 0.2s var(--ease); }
 .overlay-leave-active { transition: opacity 0.15s var(--ease); }
@@ -434,6 +474,18 @@ function createToastContainer(): HTMLElement {
   display: flex;
   flex-direction: column;
   max-height: 70vh;
+  transition: width 0.22s var(--ease), max-height 0.22s var(--ease);
+}
+.compose-modal.expanded {
+  width: min(1100px, 92vw);
+  max-height: 90vh;
+  height: 90vh;
+}
+
+.compose-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .compose-header {
@@ -448,7 +500,8 @@ function createToastContainer(): HTMLElement {
   font-weight: 580;
   color: var(--c-t0);
 }
-.compose-close {
+.compose-close,
+.compose-expand {
   width: 28px;
   height: 28px;
   border-radius: 7px;
@@ -461,9 +514,12 @@ function createToastContainer(): HTMLElement {
   justify-content: center;
   transition: background 0.08s, color 0.08s, transform 0.1s;
 }
-.compose-close:hover { background: var(--c-hover); color: var(--c-t0); }
-.compose-close:active { transform: scale(0.9); }
-.compose-close svg { width: 16px; height: 16px; }
+.compose-close:hover,
+.compose-expand:hover { background: var(--c-hover); color: var(--c-t0); }
+.compose-close:active,
+.compose-expand:active { transform: scale(0.9); }
+.compose-close svg,
+.compose-expand svg { width: 16px; height: 16px; }
 
 .compose-field {
   display: flex;
@@ -495,23 +551,12 @@ function createToastContainer(): HTMLElement {
 
 .compose-body {
   flex: 1;
-  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
   min-height: 200px;
+  padding: 0 18px;
+  overflow: hidden;
 }
-.compose-body textarea {
-  width: 100%;
-  height: 100%;
-  min-height: 180px;
-  border: none;
-  background: none;
-  outline: none;
-  resize: none;
-  color: var(--c-t1);
-  font-size: 14px;
-  line-height: 1.7;
-  font-family: var(--font);
-}
-.compose-body textarea::placeholder { color: var(--c-t4); }
 
 .compose-error {
   margin: 0 18px 8px;
