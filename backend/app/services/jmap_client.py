@@ -1,5 +1,6 @@
 """JMAP 客户端 — 邮件收发操作"""
 
+import base64
 import json
 import logging
 from typing import Any
@@ -52,6 +53,13 @@ class JMAPClient:
         )
         self._download_url = session_data.get("downloadUrl")
         self._upload_url = session_data.get("uploadUrl")
+        logger.info(
+            "JMAP session endpoints resolved username=%s api_url=%s upload_url=%s download_url=%s",
+            self.username,
+            self._api_url,
+            self._upload_url,
+            self._download_url,
+        )
 
     async def _load_cached_session(self) -> bool:
         redis_client = get_redis()
@@ -89,10 +97,29 @@ class JMAPClient:
             r = await self._http.get(f"{self.base_url}/jmap/session", auth=self.auth)
             r.raise_for_status()
         except httpx.TimeoutException as exc:
+            logger.warning(
+                "JMAP session request timed out username=%s session_url=%s",
+                self.username,
+                f"{self.base_url}/jmap/session",
+                exc_info=True,
+            )
             raise StalwartError("邮件服务器连接超时") from exc
         except httpx.ConnectError as exc:
+            logger.warning(
+                "JMAP session request connect failed username=%s session_url=%s",
+                self.username,
+                f"{self.base_url}/jmap/session",
+                exc_info=True,
+            )
             raise StalwartError("邮件服务器连接超时") from exc
         except httpx.HTTPStatusError as exc:
+            logger.warning(
+                "JMAP session request failed username=%s session_url=%s upstream_status=%s response_text=%s",
+                self.username,
+                f"{self.base_url}/jmap/session",
+                exc.response.status_code,
+                exc.response.text[:500],
+            )
             raise JMAPError(
                 "获取 JMAP 会话失败",
                 detail={"upstream_status": exc.response.status_code},
@@ -112,10 +139,32 @@ class JMAPClient:
             r = await self._http.post(self._api_url, json=payload, auth=self.auth)
             r.raise_for_status()
         except httpx.TimeoutException as exc:
+            logger.warning(
+                "JMAP API request timed out username=%s api_url=%s method_calls=%s",
+                self.username,
+                self._api_url,
+                [call[0] for call in method_calls],
+                exc_info=True,
+            )
             raise StalwartError("邮件服务器连接超时") from exc
         except httpx.ConnectError as exc:
+            logger.warning(
+                "JMAP API request connect failed username=%s api_url=%s method_calls=%s",
+                self.username,
+                self._api_url,
+                [call[0] for call in method_calls],
+                exc_info=True,
+            )
             raise StalwartError("邮件服务器连接超时") from exc
         except httpx.HTTPStatusError as exc:
+            logger.warning(
+                "JMAP API request failed username=%s api_url=%s method_calls=%s upstream_status=%s response_text=%s",
+                self.username,
+                self._api_url,
+                [call[0] for call in method_calls],
+                exc.response.status_code,
+                exc.response.text[:500],
+            )
             raise JMAPError(
                 "JMAP 请求失败",
                 detail={"upstream_status": exc.response.status_code},
@@ -202,6 +251,11 @@ class JMAPClient:
         for key, value in variables.items():
             url = url.replace(f"{{{key}}}", quote(value, safe=""))
         return url
+
+    def _basic_auth_headers(self) -> dict[str, str]:
+        credentials = f"{self.auth[0]}:{self.auth[1]}".encode("utf-8")
+        token = base64.b64encode(credentials).decode("ascii")
+        return {"Authorization": f"Basic {token}"}
 
     async def get_mailboxes(self) -> list[dict]:
         """获取邮箱文件夹列表"""
@@ -515,6 +569,15 @@ class JMAPClient:
             self._upload_url,
             accountId=self._account_id,
         )
+        logger.info(
+            "JMAP upload target resolved username=%s api_url=%s upload_url_template=%s resolved_upload_url=%s content_type=%s content_bytes=%s",
+            self.username,
+            self._api_url,
+            self._upload_url,
+            upload_url,
+            content_type,
+            len(content),
+        )
         try:
             response = await self._http.post(
                 upload_url,
@@ -527,10 +590,36 @@ class JMAPClient:
             )
             response.raise_for_status()
         except httpx.TimeoutException as exc:
-            raise StalwartError("邮件服务器连接超时") from exc
+            logger.warning(
+                "JMAP upload timed out username=%s api_url=%s resolved_upload_url=%s content_type=%s content_bytes=%s",
+                self.username,
+                self._api_url,
+                upload_url,
+                content_type,
+                len(content),
+                exc_info=True,
+            )
+            raise StalwartError("附件上传超时，请检查 uploadUrl 或反向代理超时配置") from exc
         except httpx.ConnectError as exc:
-            raise StalwartError("邮件服务器连接超时") from exc
+            logger.warning(
+                "JMAP upload connect failed username=%s api_url=%s resolved_upload_url=%s content_type=%s content_bytes=%s",
+                self.username,
+                self._api_url,
+                upload_url,
+                content_type,
+                len(content),
+                exc_info=True,
+            )
+            raise StalwartError("附件上传连接失败，请检查 uploadUrl 地址或端口配置") from exc
         except httpx.HTTPStatusError as exc:
+            logger.warning(
+                "JMAP upload request failed username=%s api_url=%s resolved_upload_url=%s upstream_status=%s response_text=%s",
+                self.username,
+                self._api_url,
+                upload_url,
+                exc.response.status_code,
+                exc.response.text[:500],
+            )
             raise JMAPError(
                 "附件上传失败",
                 detail={"upstream_status": exc.response.status_code},
@@ -554,7 +643,11 @@ class JMAPClient:
                 type=content_type,
                 name=name,
             )
-            request = self._http.build_request("GET", download_url, auth=self.auth)
+            request = self._http.build_request(
+                "GET",
+                download_url,
+                headers=self._basic_auth_headers(),
+            )
             response = await self._http.send(request, stream=True, follow_redirects=True)
             response.raise_for_status()
             return response

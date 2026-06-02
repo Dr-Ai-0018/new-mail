@@ -61,8 +61,8 @@ class FakeHTTP:
         payload = self.next_post_payload or {"methodResponses": []}
         return FakeResponse(payload)
 
-    def build_request(self, method, url, auth=None):
-        return (method, url, auth)
+    def build_request(self, method, url, headers=None):
+        return (method, url, headers)
 
     async def send(self, request, stream=False, follow_redirects=False):
         self.calls.append(("SEND", request[1]))
@@ -310,6 +310,39 @@ async def test_jmap_client_error_paths(monkeypatch, fake_redis):
         "failed": 2,
         "errors": ["e3: forbidden", "e4: serverFail"],
     }
+
+
+@pytest.mark.asyncio
+async def test_upload_blob_distinguishes_timeout_and_connect_errors():
+    request = httpx.Request("POST", "https://mail.test/upload/acc-mail")
+    timeout = httpx.TimeoutException("boom", request=request)
+    connect = httpx.ConnectError("boom", request=request)
+
+    class TimeoutHTTP(FakeHTTP):
+        async def post(self, url, json=None, auth=None, content=None, headers=None):
+            raise timeout
+
+    class ConnectHTTP(FakeHTTP):
+        async def post(self, url, json=None, auth=None, content=None, headers=None):
+            raise connect
+
+    timeout_client = JMAPClient("user", "pwd", TimeoutHTTP())
+    timeout_client._api_url = "https://mail.test/jmap/api"
+    timeout_client._account_id = "acc-mail"
+    timeout_client._session = {}
+    timeout_client._upload_url = "https://mail.test/upload/{accountId}"
+
+    with pytest.raises(StalwartError, match="附件上传超时"):
+        await timeout_client.upload_blob("report.pdf", "application/pdf", b"pdf")
+
+    connect_client = JMAPClient("user", "pwd", ConnectHTTP())
+    connect_client._api_url = "https://mail.test/jmap/api"
+    connect_client._account_id = "acc-mail"
+    connect_client._session = {}
+    connect_client._upload_url = "https://mail.test/upload/{accountId}"
+
+    with pytest.raises(StalwartError, match="附件上传连接失败"):
+        await connect_client.upload_blob("report.pdf", "application/pdf", b"pdf")
 
 
 @pytest.mark.asyncio
