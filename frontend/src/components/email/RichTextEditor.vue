@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from 'vue'
+import { ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
@@ -53,36 +53,45 @@ watch(
 
 onBeforeUnmount(() => editor.value?.destroy())
 
-function setLink() {
+// 应用内自定义弹窗（替代原生 window.prompt），链接 + 图片共用
+const urlDialog = ref<{ open: boolean; mode: 'link' | 'image'; value: string }>({
+  open: false,
+  mode: 'link',
+  value: '',
+})
+const urlInput = ref<HTMLInputElement | null>(null)
+
+function openLinkDialog() {
+  const prev = editor.value?.getAttributes('link').href as string | undefined
+  urlDialog.value = { open: true, mode: 'link', value: prev ?? '' }
+  nextTick(() => urlInput.value?.focus())
+}
+
+function openImageDialog() {
+  urlDialog.value = { open: true, mode: 'image', value: '' }
+  nextTick(() => urlInput.value?.focus())
+}
+
+function cancelUrlDialog() {
+  urlDialog.value.open = false
+  editor.value?.chain().focus().run()
+}
+
+function confirmUrlDialog() {
+  const { mode, value } = urlDialog.value
+  const url = value.trim()
+  urlDialog.value.open = false
   const inst = editor.value
   if (!inst) return
-  const prev = inst.getAttributes('link').href as string | undefined
-  const url = window.prompt('链接地址 (留空可移除)', prev ?? 'https://')
-  if (url === null) return
-  if (url === '') {
-    inst.chain().focus().extendMarkRange('link').unsetLink().run()
-    return
+  if (mode === 'link') {
+    if (!url) {
+      inst.chain().focus().extendMarkRange('link').unsetLink().run()
+    } else {
+      inst.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
+    }
+  } else if (url) {
+    inst.chain().focus().setImage({ src: url }).run()
   }
-  inst.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
-}
-
-const imageInput = ref<HTMLInputElement | null>(null)
-
-function pickImage() {
-  imageInput.value?.click()
-}
-
-function onImageSelected(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || !file.type.startsWith('image/')) return
-  const reader = new FileReader()
-  reader.onload = () => {
-    const src = String(reader.result)
-    editor.value?.chain().focus().setImage({ src }).run()
-  }
-  reader.readAsDataURL(file)
 }
 
 function isActive(name: string, attrs?: Record<string, unknown>): boolean {
@@ -146,7 +155,7 @@ defineExpose({
       </button>
       <button
         type="button" class="rte-btn" :class="{ on: isActive('link') }"
-        title="链接" @click="setLink"
+        title="链接" @click="openLinkDialog"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
@@ -156,7 +165,7 @@ defineExpose({
 
       <button
         type="button" class="rte-btn"
-        title="插入图片" @click="pickImage"
+        title="插入图片" @click="openImageDialog"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" />
@@ -176,13 +185,26 @@ defineExpose({
     </div>
 
     <EditorContent :editor="editor" class="rte-editor" />
-    <input
-      ref="imageInput"
-      type="file"
-      accept="image/*"
-      style="display: none"
-      @change="onImageSelected"
-    />
+
+    <Teleport to="body">
+      <div v-if="urlDialog.open" class="rte-dialog-mask" @click.self="cancelUrlDialog">
+        <div class="rte-dialog">
+          <div class="rte-dialog-title">{{ urlDialog.mode === 'link' ? '插入链接' : '插入图片' }}</div>
+          <input
+            ref="urlInput"
+            v-model="urlDialog.value"
+            class="rte-dialog-input"
+            :placeholder="urlDialog.mode === 'link' ? 'https://（留空移除链接）' : '图片地址 https://…'"
+            @keydown.enter.prevent="confirmUrlDialog"
+            @keydown.esc.prevent="cancelUrlDialog"
+          />
+          <div class="rte-dialog-actions">
+            <button type="button" class="rte-dialog-btn ghost" @click="cancelUrlDialog">取消</button>
+            <button type="button" class="rte-dialog-btn primary" @click="confirmUrlDialog">确定</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -235,6 +257,76 @@ defineExpose({
   overflow-y: auto;
   min-height: 0;
 }
+
+/* 自定义 URL 弹窗 */
+.rte-dialog-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 320;
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: rteFade 0.12s var(--ease);
+}
+@keyframes rteFade { from { opacity: 0; } }
+.rte-dialog {
+  width: 380px;
+  max-width: 90vw;
+  background: var(--c-bg2);
+  border: 1px solid var(--c-border2);
+  border-radius: 12px;
+  box-shadow: var(--c-float-shadow);
+  padding: 18px;
+}
+.rte-dialog-title {
+  font-size: 13.5px;
+  font-weight: 580;
+  color: var(--c-t0);
+  margin-bottom: 12px;
+}
+.rte-dialog-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  background: var(--c-bg);
+  color: var(--c-t0);
+  font-size: 13px;
+  font-family: var(--font);
+  outline: none;
+  transition: border-color 0.12s;
+  box-sizing: border-box;
+}
+.rte-dialog-input:focus { border-color: var(--c-primary); }
+.rte-dialog-input::placeholder { color: var(--c-t4); }
+.rte-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.rte-dialog-btn {
+  height: 30px;
+  padding: 0 16px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 520;
+  font-family: var(--font);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: filter 0.12s, color 0.12s, border-color 0.12s;
+}
+.rte-dialog-btn.ghost {
+  background: transparent;
+  border-color: var(--c-border);
+  color: var(--c-t2);
+}
+.rte-dialog-btn.ghost:hover { color: var(--c-t0); border-color: var(--c-border2); }
+.rte-dialog-btn.primary { background: var(--c-gradient2); color: #fff; }
+.rte-dialog-btn.primary:hover { filter: brightness(1.08); }
 </style>
 
 <style>
