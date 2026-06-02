@@ -7,6 +7,7 @@ import type { UserSettings } from '@/api/users'
 
 // 富文本签名编辑器懒加载（与 ComposeModal 共用 tiptap chunk）
 const RichTextEditor = defineAsyncComponent(() => import('@/components/email/RichTextEditor.vue'))
+const FilterRules = defineAsyncComponent(() => import('@/components/settings/FilterRules.vue'))
 
 /** 从 HTML 签名派生纯文本兜底，存入 textSignature */
 function htmlToPlain(html: string): string {
@@ -240,6 +241,11 @@ async function confirmDeleteAccount() {
             <span v-if="success" class="sv-msg sv-msg-ok">{{ success }}</span>
             <span v-if="error" class="sv-msg sv-msg-err">{{ error }}</span>
           </div>
+        </section>
+
+        <!-- Filter Rules -->
+        <section class="sv-section">
+          <FilterRules />
         </section>
 
         <!-- Danger Zone -->
