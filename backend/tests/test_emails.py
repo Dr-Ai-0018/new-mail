@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from app.config import Settings
 
 
 @pytest.mark.asyncio
@@ -87,6 +88,26 @@ async def test_thread_endpoint_returns_sorted_thread(authed_client):
 
 
 @pytest.mark.asyncio
+async def test_save_draft_persists_to_drafts_mailbox(authed_client, fake_jmap_client):
+    response = await authed_client.post("/api/v1/emails/drafts", json={
+        "subject": "Draft subject",
+        "textBody": "Half written draft",
+        "to": [{"email": "draft@example.com", "name": "Draft User"}],
+    })
+    assert response.status_code == 200
+    draft_id = response.json()["draftId"]
+    assert draft_id in fake_jmap_client.saved_draft_ids
+
+    drafts_mailbox = await fake_jmap_client.get_mailbox_by_role("drafts")
+    listed = await authed_client.get("/api/v1/emails/list", params={"mailbox_id": drafts_mailbox["id"]})
+    assert listed.status_code == 200
+    assert any(email["id"] == draft_id for email in listed.json()["emails"])
+    created = fake_jmap_client.emails_by_id[draft_id]
+    assert created["keywords"]["$draft"] is True
+    assert created["mailboxIds"] == {drafts_mailbox["id"]: True}
+
+
+@pytest.mark.asyncio
 async def test_filter_rule_crud(authed_client):
     listed = await authed_client.get("/api/v1/emails/filters")
     assert listed.status_code == 200
@@ -115,3 +136,26 @@ async def test_filter_rule_crud(authed_client):
     deleted = await authed_client.delete(f"/api/v1/emails/filters/{filter_id}")
     assert deleted.status_code == 200
     assert deleted.json()["status"] == "ok"
+
+
+def test_settings_parse_cors_origins_from_csv():
+    settings = Settings(
+        _env_file=None,
+        debug=True,
+        secret_key="test-secret",
+        jwt_secret="test-jwt-secret",
+        aes_key="12345678901234567890123456789012",
+        cors_origins="http://localhost:5400,https://mail.example.com",
+    )
+    assert settings.cors_origins == ["http://localhost:5400", "https://mail.example.com"]
+
+
+def test_settings_parse_cors_origins_default():
+    settings = Settings(
+        _env_file=None,
+        debug=True,
+        secret_key="test-secret",
+        jwt_secret="test-jwt-secret",
+        aes_key="12345678901234567890123456789012",
+    )
+    assert settings.cors_origins == ["http://localhost:5400", "http://localhost:5173"]

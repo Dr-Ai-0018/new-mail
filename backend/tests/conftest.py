@@ -29,6 +29,7 @@ class FakeJMAPClient:
     def __init__(self) -> None:
         self.mailboxes = [
             {"id": "mb-inbox", "name": "Inbox", "role": "inbox", "unreadEmails": 2, "totalEmails": 2},
+            {"id": "mb-drafts", "name": "Drafts", "role": "drafts", "unreadEmails": 0, "totalEmails": 0},
             {"id": "mb-archive", "name": "Archive", "role": "archive", "unreadEmails": 0, "totalEmails": 0},
             {"id": "mb-trash", "name": "Trash", "role": "trash", "unreadEmails": 0, "totalEmails": 0},
         ]
@@ -87,6 +88,7 @@ class FakeJMAPClient:
         }
         self.filter_rules: list[dict[str, Any]] = []
         self.sent_payloads: list[dict[str, Any]] = []
+        self.saved_draft_ids: list[str] = []
 
     async def get_mailboxes(self) -> list[dict[str, Any]]:
         return self.mailboxes
@@ -136,6 +138,37 @@ class FakeJMAPClient:
     async def send_email(self, **payload: Any) -> dict[str, Any]:
         self.sent_payloads.append(payload)
         return {"methodResponses": [["Email/set", {"created": {"draft": {"id": "sent-1"}}}, "0"]]}
+
+    async def save_draft(self, **payload: Any) -> str:
+        draft_id = f"draft-{len(self.saved_draft_ids) + 1}"
+        self.saved_draft_ids.append(draft_id)
+        mailbox = await self.get_mailbox_by_role("drafts")
+        self.emails_by_id[draft_id] = {
+            "id": draft_id,
+            "threadId": f"thread-{draft_id}",
+            "subject": payload.get("subject") or "",
+            "from": [],
+            "to": payload.get("to") or [],
+            "cc": payload.get("cc") or [],
+            "bcc": payload.get("bcc") or [],
+            "replyTo": [],
+            "receivedAt": "2026-06-01T11:00:00Z",
+            "sentAt": None,
+            "preview": payload.get("text_body") or payload.get("html_body") or payload.get("subject") or "",
+            "keywords": {"$draft": True},
+            "messageId": [],
+            "inReplyTo": [],
+            "references": [],
+            "mailboxIds": {mailbox["id"]: True} if mailbox else {},
+            "hasAttachment": bool(payload.get("attachments")),
+            "size": 0,
+            "bodyStructure": None,
+            "bodyValues": {},
+            "textBody": [],
+            "htmlBody": [],
+            "attachments": payload.get("attachments") or [],
+        }
+        return draft_id
 
     @staticmethod
     def extract_sent_email_id(data: dict[str, Any]) -> str | None:

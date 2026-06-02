@@ -1,5 +1,6 @@
 """邮件相关的请求/响应模型"""
 
+import typing
 from pathlib import Path
 from typing import Any, Literal
 
@@ -150,6 +151,27 @@ class SendEmailRequest(EmailSchemaBase):
 class SendEmailResponse(EmailSchemaBase):
     status: str
     email_id: str | None = None
+
+
+class SaveDraftRequest(EmailSchemaBase):
+    to: list[EmailRecipient] = Field(default_factory=list)
+    cc: list[EmailRecipient] = Field(default_factory=list)
+    bcc: list[EmailRecipient] = Field(default_factory=list)
+    subject: str = Field(default="", max_length=998)
+    text_body: str = Field(default="", alias="textBody")
+    html_body: str = Field(default="", alias="htmlBody")
+    attachments: list["EmailAttachmentUpload"] = Field(default_factory=list)
+
+    @field_validator("subject")
+    @classmethod
+    def validate_draft_subject(cls, value: str) -> str:
+        if _contains_header_control_chars(value):
+            raise ValueError("邮件主题不能包含控制字符")
+        return value
+
+
+class SaveDraftResponse(EmailSchemaBase):
+    draft_id: str = Field(alias="draftId")
 
 
 class EmailAttachmentUpload(EmailSchemaBase):

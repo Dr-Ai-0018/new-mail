@@ -424,62 +424,20 @@ class JMAPClient:
         attachments: list[dict] | None = None,
     ) -> dict:
         """发送邮件"""
-        # 先获取 Sent 文件夹 ID
-        mailboxes = await self.get_mailboxes()
-        sent_id = None
-        for mb in mailboxes:
-            if mb.get("role") == "sent":
-                sent_id = mb["id"]
-                break
-        if not sent_id:
-            raise JMAPError(
-                "未找到已发送文件夹",
-                detail={"available_roles": [mb.get("role") for mb in mailboxes]},
-            )
-
-        body_values = {}
-        body_structure = None
-        if attachments:
-            body_structure = self._build_body_structure(
-                text_body=text_body,
-                html_body=html_body,
-                attachments=attachments,
-                body_values=body_values,
-            )
-        else:
-            if html_body:
-                body_values["html"] = {"value": html_body}
-            if text_body:
-                body_values["text"] = {"value": text_body}
-
-        email_obj = {
-            "from": [{"email": from_email}],
-            "to": to,
-            "subject": subject,
-        }
-        if body_structure:
-            email_obj["bodyStructure"] = body_structure
-            email_obj["bodyValues"] = body_values
-        else:
-            email_obj["bodyValues"] = body_values
-        if cc:
-            email_obj["cc"] = cc
-        if bcc:
-            email_obj["bcc"] = bcc
-        if in_reply_to:
-            email_obj["header:In-Reply-To:asMessageIds"] = in_reply_to
-        if references:
-            email_obj["header:References:asMessageIds"] = references
-
-        # mailboxIds 必填
-        email_obj["mailboxIds"] = {sent_id: True}
-
-        if not body_structure and html_body:
-            email_obj["htmlBody"] = [{"partId": "html", "type": "text/html"}]
-            if text_body:
-                email_obj["textBody"] = [{"partId": "text", "type": "text/plain"}]
-        elif not body_structure and text_body:
-            email_obj["textBody"] = [{"partId": "text", "type": "text/plain"}]
+        sent_id = await self._require_mailbox_role("sent", "已发送")
+        email_obj = self._build_email_object(
+            to=to,
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
+            attachments=attachments,
+            mailbox_id=sent_id,
+            cc=cc,
+            bcc=bcc,
+            from_email=from_email,
+            in_reply_to=in_reply_to,
+            references=references,
+        )
 
         data = await self._call(
             ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"],
@@ -504,6 +462,118 @@ class JMAPClient:
             ],
         )
         return data
+
+    async def save_draft(
+        self,
+        to: list[dict] | None = None,
+        subject: str = "",
+        cc: list[dict] | None = None,
+        bcc: list[dict] | None = None,
+        text_body: str = "",
+        html_body: str = "",
+        attachments: list[dict] | None = None,
+    ) -> str:
+        drafts_id = await self._require_mailbox_role("drafts", "草稿")
+        email_obj = self._build_email_object(
+            to=to or [],
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
+            attachments=attachments,
+            mailbox_id=drafts_id,
+            cc=cc,
+            bcc=bcc,
+            keywords={"$draft": True},
+        )
+        data = await self._call(
+            ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+            [[
+                "Email/set",
+                {
+                    "accountId": self._account_id,
+                    "create": {"draft": email_obj},
+                },
+                "0",
+            ]],
+        )
+        draft_id = self.extract_sent_email_id(data)
+        if not draft_id:
+            raise JMAPError("保存草稿失败", detail={"response": data})
+        return draft_id
+
+    async def _require_mailbox_role(self, role: str, label: str) -> str:
+        mailboxes = await self.get_mailboxes()
+        for mailbox in mailboxes:
+            if mailbox.get("role") == role:
+                return mailbox["id"]
+        raise JMAPError(
+            f"未找到{label}文件夹",
+            detail={"available_roles": [mailbox.get("role") for mailbox in mailboxes]},
+        )
+
+    def _build_email_object(
+        self,
+        *,
+        to: list[dict],
+        subject: str,
+        text_body: str,
+        html_body: str,
+        attachments: list[dict] | None,
+        mailbox_id: str,
+        cc: list[dict] | None = None,
+        bcc: list[dict] | None = None,
+        from_email: str | None = None,
+        in_reply_to: list[str] | None = None,
+        references: list[str] | None = None,
+        keywords: dict[str, bool] | None = None,
+    ) -> dict[str, Any]:
+        body_values = {}
+        body_structure = None
+        if attachments:
+            body_structure = self._build_body_structure(
+                text_body=text_body,
+                html_body=html_body,
+                attachments=attachments,
+                body_values=body_values,
+            )
+        else:
+            if html_body:
+                body_values["html"] = {"value": html_body}
+            if text_body:
+                body_values["text"] = {"value": text_body}
+
+        email_obj: dict[str, Any] = {
+            "from": [{"email": from_email}],
+            "to": to,
+            "subject": subject,
+        }
+        if from_email is None:
+            email_obj.pop("from")
+        if body_structure:
+            email_obj["bodyStructure"] = body_structure
+            email_obj["bodyValues"] = body_values
+        else:
+            email_obj["bodyValues"] = body_values
+        if cc:
+            email_obj["cc"] = cc
+        if bcc:
+            email_obj["bcc"] = bcc
+        if in_reply_to:
+            email_obj["header:In-Reply-To:asMessageIds"] = in_reply_to
+        if references:
+            email_obj["header:References:asMessageIds"] = references
+
+        email_obj["mailboxIds"] = {mailbox_id: True}
+        if keywords:
+            email_obj["keywords"] = keywords
+
+        if not body_structure and html_body:
+            email_obj["htmlBody"] = [{"partId": "html", "type": "text/html"}]
+            if text_body:
+                email_obj["textBody"] = [{"partId": "text", "type": "text/plain"}]
+        elif not body_structure and text_body:
+            email_obj["textBody"] = [{"partId": "text", "type": "text/plain"}]
+        return email_obj
 
     def _build_body_structure(
         self,

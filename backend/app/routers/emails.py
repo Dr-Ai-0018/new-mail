@@ -27,6 +27,8 @@ from app.schemas.email import (
     IdentityListResponse,
     JmapRawResponse,
     MailboxListResponse,
+    SaveDraftRequest,
+    SaveDraftResponse,
     SendEmailRequest,
     SendEmailResponse,
     sanitize_attachment_name,
@@ -133,6 +135,24 @@ async def send_email(
         "status": "sent",
         "email_id": sent_email_id,
     }
+
+
+@router.post("/drafts", response_model=SaveDraftResponse, status_code=status.HTTP_200_OK)
+async def save_draft(
+    req: SaveDraftRequest,
+    jmap: JMAPClient = Depends(get_jmap_client),
+    _: None = rate_limit("emails-drafts", 60, 60, scope="user"),
+):
+    draft_id = await jmap.save_draft(
+        to=[recipient.model_dump(exclude_none=True) for recipient in req.to],
+        cc=[recipient.model_dump(exclude_none=True) for recipient in req.cc],
+        bcc=[recipient.model_dump(exclude_none=True) for recipient in req.bcc],
+        subject=req.subject,
+        text_body=req.text_body,
+        html_body=req.html_body,
+        attachments=[attachment.model_dump(by_alias=True, exclude_none=True) for attachment in req.attachments],
+    )
+    return {"draftId": draft_id}
 
 
 @router.get("/threads/{email_id}", response_model=EmailThreadResponse)

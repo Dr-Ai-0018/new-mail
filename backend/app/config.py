@@ -1,5 +1,8 @@
 """应用配置 — 从环境变量加载"""
 
+import json
+
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -42,7 +45,22 @@ class Settings(BaseSettings):
     admin_username: str = ""  # .env 中配置，该用户注册后自动提升为管理员
 
     # CORS
-    cors_origins: list[str] = ["http://localhost:5173"]
+    cors_origins: list[str] = ["http://localhost:5400", "http://localhost:5173"]
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value):
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return []
+            if stripped.startswith("["):
+                parsed = json.loads(stripped)
+                if not isinstance(parsed, list):
+                    raise ValueError("CORS_ORIGINS 必须是字符串数组")
+                return parsed
+            return [item.strip() for item in stripped.split(",") if item.strip()]
+        return value
 
 
 settings = Settings()
