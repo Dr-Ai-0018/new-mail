@@ -1,9 +1,19 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as usersApi from '@/api/users'
 import type { UserSettings } from '@/api/users'
+
+// 富文本签名编辑器懒加载（与 ComposeModal 共用 tiptap chunk）
+const RichTextEditor = defineAsyncComponent(() => import('@/components/email/RichTextEditor.vue'))
+
+/** 从 HTML 签名派生纯文本兜底，存入 textSignature */
+function htmlToPlain(html: string): string {
+  const tmp = document.createElement('div')
+  tmp.innerHTML = html
+  return (tmp.textContent || '').replace(/ /g, ' ').trim()
+}
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -97,6 +107,8 @@ async function savePassword() {
 async function saveSettings() {
   clearMessages()
   if (!settings.value) return
+  // 富文本签名派生纯文本兜底
+  settings.value.textSignature = htmlToPlain(settings.value.htmlSignature || '')
   try {
     settings.value = await usersApi.updateSettings(settings.value)
     success.value = 'Settings saved'
@@ -212,8 +224,16 @@ async function confirmDeleteAccount() {
             </select>
           </div>
           <div class="sv-field">
-            <label class="sv-label">Email Signature (plain text)</label>
-            <textarea v-model="settings.textSignature" class="sv-textarea" rows="3" maxlength="5000" placeholder="Your signature..." />
+            <div class="sv-sig-head">
+              <label class="sv-label">Email Signature</label>
+              <label class="sv-sig-toggle">
+                <input type="checkbox" v-model="settings.signatureEnabled" />
+                <span>Append to new emails</span>
+              </label>
+            </div>
+            <div class="sv-sig-editor" :class="{ disabled: !settings.signatureEnabled }">
+              <RichTextEditor v-model="settings.htmlSignature" placeholder="Your signature..." />
+            </div>
           </div>
           <div class="sv-actions">
             <button class="sv-btn sv-btn-primary" @click="saveSettings">Save Preferences</button>
@@ -361,6 +381,44 @@ async function confirmDeleteAccount() {
   outline: none;
   border-color: var(--c-primary);
   box-shadow: 0 0 0 3px rgba(91, 91, 214, 0.1);
+}
+
+.sv-sig-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.sv-sig-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--c-t2);
+  cursor: pointer;
+  user-select: none;
+}
+.sv-sig-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--c-primary);
+  cursor: pointer;
+}
+.sv-sig-editor {
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  background: var(--c-input);
+  padding: 0 10px;
+  min-height: 120px;
+  transition: border-color 0.15s, opacity 0.15s;
+}
+.sv-sig-editor:focus-within {
+  border-color: var(--c-primary);
+  box-shadow: 0 0 0 3px rgba(91, 91, 214, 0.1);
+}
+.sv-sig-editor.disabled {
+  opacity: 0.5;
+  pointer-events: none;
 }
 
 .sv-actions {

@@ -11,6 +11,17 @@ vi.mock('@/api/emails', () => ({
   uploadAttachment: vi.fn(),
 }))
 
+vi.mock('@/api/users', () => ({
+  getSettings: vi.fn().mockResolvedValue({
+    language: 'en',
+    timezone: '',
+    emailsPerPage: 50,
+    textSignature: '',
+    htmlSignature: '',
+    signatureEnabled: false,
+  }),
+}))
+
 import * as emailApi from '@/api/emails'
 
 // RichTextEditor 用轻量 stub 替代，避免单元测试依赖 tiptap 真实渲染。

@@ -7,6 +7,7 @@ export interface UserSettings {
   emailsPerPage: number
   textSignature: string
   htmlSignature: string
+  signatureEnabled?: boolean
 }
 
 export async function getSettings(): Promise<UserSettings> {

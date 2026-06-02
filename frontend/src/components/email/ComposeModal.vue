@@ -4,6 +4,7 @@ import DOMPurify from 'dompurify'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
 import * as emailApi from '@/api/emails'
+import * as usersApi from '@/api/users'
 import type { AttachmentUpload } from '@/types'
 
 // 懒加载富文本编辑器：tiptap 体积大，仅在撰写弹窗打开时才加载，不进首屏 bundle
@@ -121,27 +122,53 @@ function stopDraftTimer() {
 
 onUnmounted(stopDraftTimer)
 
-watch(() => ui.composeOpen, (open) => {
-  if (open) {
-    error.value = ''
-    draftStatus.value = 'idle'
-    const prefill = ui.composePrefill
-    if (prefill) {
-      to.value = prefill.to ?? ''
-      subject.value = prefill.subject ?? ''
-      body.value = plainToHtml(prefill.body ?? '')
-      inReplyToId.value = prefill.inReplyToId
-      hasDraftToRestore.value = false
-    } else {
-      // 没有 prefill 时检查本地草稿
-      const draft = loadDraftFromLocal()
-      if (draft && (draft.to || draft.subject || draft.body)) {
-        hasDraftToRestore.value = true
-      }
-    }
-    startDraftTimer()
-  } else {
+async function loadSignature(): Promise<{ enabled: boolean; html: string }> {
+  try {
+    const s = await usersApi.getSettings()
+    return { enabled: !!s.signatureEnabled, html: s.htmlSignature || '' }
+  } catch {
+    return { enabled: false, html: '' }
+  }
+}
+
+function applySignature(html: string) {
+  if (!html || body.value.includes(html)) return
+  const block = `<p></p>${html}`
+  body.value = body.value ? `${block}<p></p>${body.value}` : block
+}
+
+watch(() => ui.composeOpen, async (open) => {
+  if (!open) {
     stopDraftTimer()
+    return
+  }
+  error.value = ''
+  draftStatus.value = 'idle'
+  let allowSignature = false
+  const prefill = ui.composePrefill
+  if (prefill) {
+    to.value = prefill.to ?? ''
+    subject.value = prefill.subject ?? ''
+    body.value = plainToHtml(prefill.body ?? '')
+    inReplyToId.value = prefill.inReplyToId
+    hasDraftToRestore.value = false
+    allowSignature = true
+  } else {
+    // 没有 prefill 时检查本地草稿
+    const draft = loadDraftFromLocal()
+    if (draft && (draft.to || draft.subject || draft.body)) {
+      hasDraftToRestore.value = true
+    } else {
+      allowSignature = true
+    }
+  }
+  startDraftTimer()
+  // 启用签名且非"待恢复草稿"场景下，自动追加签名
+  if (allowSignature) {
+    const sig = await loadSignature()
+    if (sig.enabled && ui.composeOpen && !hasDraftToRestore.value) {
+      applySignature(sig.html)
+    }
   }
 })
 
