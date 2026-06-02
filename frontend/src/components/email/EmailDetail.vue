@@ -23,6 +23,9 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
       node.setAttribute('alt', `[External image: ${node.getAttribute('alt') || 'blocked'}]`)
       node.setAttribute('title', 'External images blocked for privacy')
     }
+    // 性能：内嵌图片懒加载 + 异步解码
+    node.setAttribute('loading', 'lazy')
+    node.setAttribute('decoding', 'async')
   }
   if (node.tagName === 'A') {
     const href = node.getAttribute('href') || ''

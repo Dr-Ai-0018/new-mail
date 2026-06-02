@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 vi.mock('@/api/emails', () => ({
   sendEmail: vi.fn(),
   uploadAttachment: vi.fn(),
+  saveDraft: vi.fn(),
 }))
 
 vi.mock('@/api/users', () => ({

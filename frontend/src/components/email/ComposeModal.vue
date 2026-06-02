@@ -20,6 +20,7 @@ const to = ref('')
 const subject = ref('')
 const body = ref('') // HTML 富文本内容
 const sending = ref(false)
+const savingDraft = ref(false)
 const error = ref('')
 const inReplyToId = ref<string | undefined>(undefined)
 const expanded = ref(false)
@@ -246,6 +247,24 @@ function formatSize(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+async function saveServerDraft() {
+  savingDraft.value = true
+  try {
+    await emailApi.saveDraft({
+      to: parseRecipients(to.value),
+      subject: subject.value,
+      html_body: DOMPurify.sanitize(body.value),
+      text_body: editorRef.value?.getText() ?? '',
+      attachments: uploadedAttachments.value.length ? uploadedAttachments.value : undefined,
+    })
+    toast.success('Draft saved to Drafts')
+  } catch {
+    toast.error('Failed to save draft to server')
+  } finally {
+    savingDraft.value = false
+  }
+}
+
 async function handleSend() {
   error.value = ''
 
@@ -415,6 +434,12 @@ async function handleSend() {
                   <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
                 </svg>
                 Attach
+              </button>
+              <button class="compose-attach" :disabled="savingDraft" title="保存到服务端 Drafts" @click="saveServerDraft">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" />
+                </svg>
+                {{ savingDraft ? 'Saving…' : 'Save draft' }}
               </button>
               <span v-if="draftStatus === 'saved'" class="draft-indicator">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>

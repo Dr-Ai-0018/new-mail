@@ -88,6 +88,21 @@ export async function sendEmail(payload: SendEmailPayload) {
   return api.post('/emails/send', payload)
 }
 
+export interface SaveDraftPayload {
+  to?: Array<{ email: string; name?: string }>
+  cc?: Array<{ email: string; name?: string }>
+  bcc?: Array<{ email: string; name?: string }>
+  subject?: string
+  text_body?: string
+  html_body?: string
+  attachments?: AttachmentUpload[]
+}
+
+/** 把半成品邮件保存到服务端 Drafts 文件夹，返回 draftId */
+export async function saveDraft(payload: SaveDraftPayload): Promise<{ draftId: string }> {
+  return api.post('/emails/drafts', payload)
+}
+
 /** 上传附件到 JMAP blob，返回 blobId/type/size/name */
 export async function uploadAttachment(file: File): Promise<AttachmentUpload> {
   const form = new FormData()
