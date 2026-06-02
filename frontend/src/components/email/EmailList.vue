@@ -209,7 +209,14 @@ async function selectEmail(email: EmailSummary) {
 }
 .em.focused {
   background: var(--c-hover);
-  box-shadow: inset 2px 0 0 var(--c-primary);
+}
+.em.focused::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1.5px var(--c-primary-ring);
+  pointer-events: none;
 }
 
 .em-act {
