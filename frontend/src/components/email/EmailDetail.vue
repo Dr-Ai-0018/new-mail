@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, defineAsyncComponent } from 'vue'
 import DOMPurify from 'dompurify'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
-import { getAttachmentUrl } from '@/api/emails'
+import { getAttachmentUrl, sendEmail } from '@/api/emails'
+import { useToast } from '@/composables/useToast'
+
+const RichTextEditor = defineAsyncComponent(() => import('./RichTextEditor.vue'))
 
 const emailStore = useEmailStore()
 const ui = useUiStore()
+const toast = useToast()
 
 // DOMPurify 全局 hook —— 只注册一次，阻止外部图片 & javascript: 链接
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -145,6 +149,55 @@ function handleReply() {
     body: `\n\n--- Original Message ---\n${quoted}`,
     inReplyToId: email.value.id,
   })
+}
+
+// ── 内联回复 ──
+const replyOpen = ref(false)
+const replyHtml = ref('')
+const replySending = ref(false)
+const replyEditor = ref<{ getText: () => string; isEmpty: () => boolean } | null>(null)
+
+function openInlineReply() {
+  replyOpen.value = true
+  replyHtml.value = ''
+}
+
+function cancelInlineReply() {
+  replyOpen.value = false
+  replyHtml.value = ''
+}
+
+async function sendInlineReply() {
+  if (!email.value) return
+  if (replyEditor.value?.isEmpty()) {
+    toast.error('回复内容不能为空')
+    return
+  }
+  const from = email.value.from?.[0]
+  if (!from?.email) {
+    toast.error('找不到收件人')
+    return
+  }
+  replySending.value = true
+  try {
+    const quotedPlain = getPlainTextBody()
+    const quotedHtml = `<p></p><blockquote>${escapeHtml(quotedPlain).replace(/\n/g, '<br>')}</blockquote>`
+    const html = DOMPurify.sanitize(replyHtml.value + quotedHtml)
+    const text = `${replyEditor.value?.getText() ?? ''}\n\n--- Original Message ---\n${quotedPlain}`
+    await sendEmail({
+      to: [{ email: from.email, name: from.name ?? undefined }],
+      subject: email.value.subject?.startsWith('Re:') ? email.value.subject : `Re: ${email.value.subject ?? ''}`,
+      html_body: html,
+      text_body: text,
+      in_reply_to_id: email.value.id,
+    })
+    toast.success('Reply sent')
+    cancelInlineReply()
+  } catch {
+    toast.error('Failed to send reply')
+  } finally {
+    replySending.value = false
+  }
 }
 
 function handleForward() {
@@ -346,6 +399,38 @@ function getFileIcon(type: string | null | undefined): string {
             <span class="rd-thread-date">{{ formatThreadDate(te.receivedAt) }}</span>
           </div>
           <div class="rd-thread-preview">{{ te.preview }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 内联回复 -->
+    <div class="rd-reply">
+      <button v-if="!replyOpen" class="rd-reply-trigger" @click="openInlineReply">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <polyline points="9 17 4 12 9 7" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+        </svg>
+        Reply to {{ senderName }}…
+      </button>
+      <div v-else class="rd-reply-box">
+        <div class="rd-reply-head">
+          <span>Reply to &lt;{{ senderEmail }}&gt;</span>
+          <button class="rd-reply-close" title="Discard" @click="cancelInlineReply">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <div class="rd-reply-editor">
+          <RichTextEditor ref="replyEditor" v-model="replyHtml" placeholder="Write your reply…" />
+        </div>
+        <div class="rd-reply-actions">
+          <button class="rd-reply-send" :disabled="replySending" @click="sendInlineReply">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" />
+            </svg>
+            {{ replySending ? 'Sending…' : 'Send' }}
+          </button>
+          <button class="rd-reply-discard" @click="cancelInlineReply">Discard</button>
         </div>
       </div>
     </div>
@@ -710,4 +795,105 @@ function getFileIcon(type: string | null | undefined): string {
   0%, 100% { opacity: 0.4; }
   50% { opacity: 0.7; }
 }
+
+/* ── 内联回复 ── */
+.rd-reply {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--c-border);
+}
+.rd-reply-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-bg2);
+  color: var(--c-t3);
+  font-size: 13px;
+  font-family: var(--font);
+  cursor: text;
+  text-align: left;
+  transition: border-color 0.12s, color 0.12s;
+}
+.rd-reply-trigger:hover { border-color: var(--c-border2); color: var(--c-t2); }
+.rd-reply-trigger svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+.rd-reply-box {
+  border: 1px solid var(--c-border2);
+  border-radius: 10px;
+  background: var(--c-bg2);
+  overflow: hidden;
+}
+.rd-reply-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--c-border);
+  font-size: 12px;
+  color: var(--c-t2);
+}
+.rd-reply-close {
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--c-t3);
+  cursor: pointer;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.08s, color 0.08s;
+}
+.rd-reply-close:hover { background: var(--c-hover); color: var(--c-t0); }
+.rd-reply-close svg { width: 14px; height: 14px; }
+.rd-reply-editor {
+  padding: 0 12px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.rd-reply-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--c-border);
+}
+.rd-reply-send {
+  height: 32px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 8px;
+  background: var(--c-gradient2);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 550;
+  font-family: var(--font);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: filter 0.12s, transform 0.1s;
+}
+.rd-reply-send:hover { filter: brightness(1.1); }
+.rd-reply-send:active { transform: scale(0.97); }
+.rd-reply-send:disabled { opacity: 0.6; cursor: not-allowed; }
+.rd-reply-send svg { width: 14px; height: 14px; }
+.rd-reply-discard {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-t2);
+  font-size: 12.5px;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: color 0.12s, border-color 0.12s;
+}
+.rd-reply-discard:hover { color: var(--c-t0); border-color: var(--c-border2); }
 </style>
