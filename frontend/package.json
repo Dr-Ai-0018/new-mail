@@ -23,9 +23,7 @@
     "@tiptap/starter-kit": "^3.24.0",
     "@tiptap/vue-3": "^3.24.0",
     "@vicons/ionicons5": "^0.13.0",
-    "axios": "^1.16.1",
     "dompurify": "^3.4.7",
-    "naive-ui": "^2.44.1",
     "pinia": "^3.0.4",
     "vue": "^3.5.32",
     "vue-router": "^5.0.4"
