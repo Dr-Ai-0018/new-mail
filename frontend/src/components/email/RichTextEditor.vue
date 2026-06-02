@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { watch, onBeforeUnmount } from 'vue'
+import { ref, watch, onBeforeUnmount } from 'vue'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
+import Image from '@tiptap/extension-image'
 
 const props = defineProps<{
   modelValue: string
@@ -28,6 +29,7 @@ const editor = useEditor({
       },
     }),
     Placeholder.configure({ placeholder: props.placeholder ?? '' }),
+    Image.configure({ inline: false, HTMLAttributes: { class: 'rte-img' } }),
   ],
   editorProps: {
     attributes: { class: 'rte-content' },
@@ -62,6 +64,25 @@ function setLink() {
     return
   }
   inst.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
+}
+
+const imageInput = ref<HTMLInputElement | null>(null)
+
+function pickImage() {
+  imageInput.value?.click()
+}
+
+function onImageSelected(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !file.type.startsWith('image/')) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    const src = String(reader.result)
+    editor.value?.chain().focus().setImage({ src }).run()
+  }
+  reader.readAsDataURL(file)
 }
 
 function isActive(name: string, attrs?: Record<string, unknown>): boolean {
@@ -133,6 +154,15 @@ defineExpose({
         </svg>
       </button>
 
+      <button
+        type="button" class="rte-btn"
+        title="插入图片" @click="pickImage"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" />
+        </svg>
+      </button>
+
       <span class="rte-sep" />
 
       <button
@@ -146,6 +176,13 @@ defineExpose({
     </div>
 
     <EditorContent :editor="editor" class="rte-editor" />
+    <input
+      ref="imageInput"
+      type="file"
+      accept="image/*"
+      style="display: none"
+      @change="onImageSelected"
+    />
   </div>
 </template>
 
@@ -213,13 +250,26 @@ defineExpose({
 }
 .rte-content p { margin: 0 0 0.6em; }
 .rte-content p:last-child { margin-bottom: 0; }
-.rte-content ul, .rte-content ol { padding-left: 1.4em; margin: 0 0 0.6em; }
+/* tailwind preflight 会清掉 list marker，这里显式恢复 */
+.rte-content ul {
+  list-style: disc outside;
+  padding-left: 1.5em;
+  margin: 0 0 0.6em;
+}
+.rte-content ol {
+  list-style: decimal outside;
+  padding-left: 1.5em;
+  margin: 0 0 0.6em;
+}
+.rte-content li { margin: 0.15em 0; }
+.rte-content li p { margin: 0; }
 .rte-content blockquote {
-  border-left: 3px solid var(--c-border2);
-  padding-left: 12px;
+  border-left: 3px solid var(--c-primary);
+  padding: 2px 0 2px 14px;
   margin: 0 0 0.6em;
   color: var(--c-t2);
 }
+.rte-content img { max-width: 100%; height: auto; border-radius: 6px; }
 .rte-content a { color: var(--c-primary-text); text-decoration: underline; }
 .rte-content:focus { outline: none; }
 /* 空状态 placeholder（首段为空时显示） */
