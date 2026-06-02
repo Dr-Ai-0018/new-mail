@@ -198,7 +198,7 @@ function downloadAttachment(blobId: string) {
     })
 }
 
-function getThreadInitials(te: { from?: Array<{ name?: string; email?: string }> }): string {
+function getThreadInitials(te: { from?: Array<{ name?: string | null; email?: string }> | null }): string {
   const name = te.from?.[0]?.name || te.from?.[0]?.email || '??'
   const parts = name.split(/\s+/)
   if (parts.length >= 2 && parts[0] && parts[1]) {

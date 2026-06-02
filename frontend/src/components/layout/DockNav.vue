@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
@@ -21,7 +21,15 @@ const ui = useUiStore()
 
 const dockRef = ref<HTMLElement | null>(null)
 
-const navItems = [
+interface NavItemDef {
+  key: string
+  icon: Component
+  label: string
+  role?: string
+  disabled?: boolean
+}
+
+const navItems: NavItemDef[] = [
   { key: 'inbox', icon: MailOutline, label: 'Inbox', role: 'inbox' },
   { key: 'starred', icon: StarOutline, label: 'Starred' },
   { key: 'sent', icon: SendOutline, label: 'Sent', role: 'sent' },
@@ -29,7 +37,7 @@ const navItems = [
   { key: 'archive', icon: ArchiveOutline, label: 'Archive', role: 'archive' },
 ]
 
-const extraItems = [
+const extraItems: NavItemDef[] = [
   { key: 'contacts', icon: PeopleOutline, label: 'Contacts · Coming soon', disabled: true },
   { key: 'calendar', icon: CalendarOutline, label: 'Calendar · Coming soon', disabled: true },
 ]
@@ -46,7 +54,7 @@ function handleNav(item: { key: string; role?: string; disabled?: boolean }) {
   }
 }
 
-function isActive(item: { key: string; role?: string }) {
+function isActive(item: { key?: string; role?: string }) {
   if (item.key === 'starred') return emailStore.isStarredView
   if (!item.role) return false
   const mb = emailStore.mailboxByRole(item.role)

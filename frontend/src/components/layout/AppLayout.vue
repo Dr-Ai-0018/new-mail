@@ -189,7 +189,7 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 /** 从 EmailDetail 对象中提取纯文本正文 */
-function getPlainBody(email: { textBody?: Array<{ partId: string }>; bodyValues?: Record<string, { value: string }>; preview?: string | null }): string {
+function getPlainBody(email: { textBody?: Array<{ partId: string }> | null; bodyValues?: Record<string, { value: string }> | null; preview?: string | null }): string {
   if (!email.bodyValues) return email.preview ?? ''
   const textParts = email.textBody
   if (textParts?.length) {
