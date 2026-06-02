@@ -327,8 +327,8 @@ function getFileIcon(type: string | null | undefined): string {
     {{ emailStore.detailError }}
   </div>
 
-  <div v-else-if="email" class="rd">
-    <div class="rd-bar">
+  <div v-else-if="email" class="rd-wrap">
+    <header class="rd-header">
       <button class="rd-btn" @click="handleReply">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <polyline points="9 17 4 12 9 7" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" />
@@ -341,21 +341,21 @@ function getFileIcon(type: string | null | undefined): string {
         </svg>
         Forward
       </button>
-      <button class="rd-btn" :class="{ 'rd-btn-starred': isStarred }" @click="email && emailStore.toggleStar(email.id)">
+      <div class="rd-header-spacer" />
+      <button class="rd-btn rd-btn-icon" :class="{ 'rd-btn-starred': isStarred }" :title="isStarred ? 'Starred' : 'Star'" @click="email && emailStore.toggleStar(email.id)">
         <svg viewBox="0 0 24 24" :fill="isStarred ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
         </svg>
-        {{ isStarred ? 'Starred' : 'Star' }}
       </button>
-      <button class="rd-btn" @click="emailStore.deleteSelectedEmail()">
+      <button class="rd-btn rd-btn-icon" title="Delete" @click="emailStore.deleteSelectedEmail()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <polyline points="3 6 5 6 21 6" />
           <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
         </svg>
-        Delete
       </button>
-    </div>
+    </header>
 
+    <article class="rd">
     <h1 class="rd-subj">{{ email.subject || '(no subject)' }}</h1>
 
     <div class="rd-meta">
@@ -477,14 +477,37 @@ function getFileIcon(type: string | null | undefined): string {
         </div>
       </div>
     </div>
+    </article>
   </div>
 </template>
 
 <style scoped>
+.rd-wrap {
+  position: relative;
+  z-index: 1;
+}
+.rd-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 20px;
+  background: color-mix(in srgb, var(--c-bg) 78%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--c-border);
+}
+.rd-header-spacer { flex: 1; }
+
 .rd {
-  max-width: 680px;
-  margin: 0 auto;
-  padding: 36px 44px 100px;
+  max-width: 720px;
+  margin: 28px auto 96px;
+  padding: 32px 36px;
+  background: var(--c-bg2);
+  border: 1px solid var(--c-border);
+  border-radius: 16px;
+  box-shadow: var(--c-card-shadow, 0 1px 3px rgba(0,0,0,0.04), 0 8px 24px rgba(0,0,0,0.04));
   position: relative;
   z-index: 1;
   animation: fadeIn 0.2s var(--ease);
