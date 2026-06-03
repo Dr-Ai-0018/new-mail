@@ -1,16 +1,35 @@
 <script setup lang="ts">
-import { computed, ref, watch, defineAsyncComponent } from 'vue'
+import { computed, ref, watch, defineAsyncComponent, onMounted, onUnmounted } from 'vue'
 import DOMPurify from 'dompurify'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
+import { useAuthStore } from '@/stores/auth'
 import { getAttachmentUrl, sendEmail } from '@/api/emails'
 import { useToast } from '@/composables/useToast'
+import { senderHue } from '@/composables/useSenderColor'
 
 const RichTextEditor = defineAsyncComponent(() => import('./RichTextEditor.vue'))
 
 const emailStore = useEmailStore()
 const ui = useUiStore()
+const auth = useAuthStore()
 const toast = useToast()
+
+const profileOpen = ref(false)
+const profileRef = ref<HTMLElement | null>(null)
+
+function toggleProfile() {
+  profileOpen.value = !profileOpen.value
+}
+
+function handleClickOutsideProfile(e: MouseEvent) {
+  if (profileOpen.value && profileRef.value && !profileRef.value.contains(e.target as Node)) {
+    profileOpen.value = false
+  }
+}
+
+onMounted(() => document.addEventListener('click', handleClickOutsideProfile))
+onUnmounted(() => document.removeEventListener('click', handleClickOutsideProfile))
 
 // DOMPurify 全局 hook —— 只注册一次，阻止外部图片 & javascript: 链接
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -96,6 +115,7 @@ function textToHtml(text: string): string {
 
 // 引用历史边界：以 > 开头、或"原邮件/Original Message"分隔线、或"…写道:"/"On … wrote:"
 const QUOTE_BOUNDARY = /^\s*(?:>|-{2,}\s*(?:Original Message|Forwarded Message|回复的原邮件|转发的原邮件|原始邮件|原邮件)\s*-{2,}|(?:On .+wrote:|在[\s\S]*?写道)[:：]?\s*$)/
+const QUOTE_HTML_MARKER = /-{3,}\s*(?:回复的原邮件|原邮件|原始邮件|Original Message|Forwarded Message|转发的原邮件)\s*-{3,}/
 
 function stripQuoteMarkers(line: string): string {
   return line.replace(/^\s*(?:>\s?)+/, '')
@@ -120,24 +140,43 @@ const rawBodyInfo = computed<{ raw: string; isHtml: boolean }>(() => {
   return { raw: '', isHtml: false }
 })
 
+function splitHtmlAtQuote(html: string): { main: string; quoted: string } {
+  const match = QUOTE_HTML_MARKER.exec(html)
+  if (!match || match.index == null) return { main: html, quoted: '' }
+  const before = html.slice(0, match.index)
+  const tagStart = before.lastIndexOf('<')
+  const splitIdx = tagStart >= 0 ? tagStart : match.index
+  return {
+    main: html.slice(0, splitIdx).replace(/(<br\s*\/?>|\s|&nbsp;)+$/, ''),
+    quoted: html.slice(splitIdx),
+  }
+}
+
 // 主正文（去掉折叠的引用历史）
 const sanitizedBodyHtml = computed(() => {
   const { raw, isHtml } = rawBodyInfo.value
   if (!raw) return ''
-  if (isHtml) return sanitize(raw)
+  if (isHtml) {
+    const full = sanitize(raw)
+    return splitHtmlAtQuote(full).main
+  }
   const lines = raw.split('\n')
   const idx = lines.findIndex((l) => QUOTE_BOUNDARY.test(l))
   const mainText = (idx < 0 ? raw : lines.slice(0, idx).join('\n'))
-    .replace(/\n{3,}/g, '\n\n') // 折叠多余空行
+    .replace(/\n{3,}/g, '\n\n')
     .replace(/\n+$/, '')
     .trim()
   return sanitize(textToHtml(mainText))
 })
 
-// 折叠的引用历史（纯文本邮件才折叠；去掉 > 前缀渲染为引用块）
+// 折叠的引用历史（HTML + 纯文本都支持）
 const quotedBodyHtml = computed(() => {
   const { raw, isHtml } = rawBodyInfo.value
-  if (!raw || isHtml) return ''
+  if (!raw) return ''
+  if (isHtml) {
+    const full = sanitize(raw)
+    return splitHtmlAtQuote(full).quoted
+  }
   const lines = raw.split('\n')
   const idx = lines.findIndex((l) => QUOTE_BOUNDARY.test(l))
   if (idx < 0) return ''
@@ -314,6 +353,34 @@ function getFileIcon(type: string | null | undefined): string {
   if (type.includes('sheet') || type.includes('excel')) return 'sheet'
   return 'file'
 }
+
+// ── 阅读进度条 ──
+const readProgress = ref(0)
+const progressHue = computed(() => senderHue(senderEmail.value))
+const wrapRef = ref<HTMLElement | null>(null)
+
+function handleScroll() {
+  const el = wrapRef.value?.parentElement // .email-stage 容器
+  if (!el) return
+  const scrollTop = el.scrollTop
+  const scrollHeight = el.scrollHeight - el.clientHeight
+  readProgress.value = scrollHeight > 0 ? Math.min(1, scrollTop / scrollHeight) : 0
+}
+
+// 双击正文触发 Zen Mode
+function handleBodyDblClick() {
+  ui.toggleZenMode()
+}
+
+onMounted(() => {
+  const el = wrapRef.value?.parentElement
+  if (el) el.addEventListener('scroll', handleScroll, { passive: true })
+})
+
+onUnmounted(() => {
+  const el = wrapRef.value?.parentElement
+  if (el) el.removeEventListener('scroll', handleScroll)
+})
 </script>
 
 <template>
@@ -327,7 +394,10 @@ function getFileIcon(type: string | null | undefined): string {
     {{ emailStore.detailError }}
   </div>
 
-  <div v-else-if="email" class="rd-wrap">
+  <div v-else-if="email" ref="wrapRef" class="rd-wrap">
+    <!-- 阅读进度条 -->
+    <div class="rd-progress" :style="{ '--progress': readProgress, '--hue': progressHue }" />
+
     <header class="rd-header">
       <button class="rd-btn" @click="handleReply">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -407,7 +477,7 @@ function getFileIcon(type: string | null | undefined): string {
       </div>
     </div>
 
-    <div class="rd-body" v-html="sanitizedBodyHtml" />
+    <div class="rd-body" v-html="sanitizedBodyHtml" @dblclick="handleBodyDblClick" />
 
     <!-- 折叠的引用历史 -->
     <div v-if="quotedBodyHtml" class="rd-quote">
@@ -486,6 +556,26 @@ function getFileIcon(type: string | null | undefined): string {
   position: relative;
   z-index: 1;
 }
+
+/* ── 阅读进度条 ── */
+.rd-progress {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: 2px;
+  background: transparent;
+  pointer-events: none;
+}
+.rd-progress::after {
+  content: '';
+  display: block;
+  height: 100%;
+  width: calc(var(--progress, 0) * 100%);
+  background: hsl(var(--hue, 250), 55%, 58%);
+  border-radius: 0 1px 1px 0;
+  transition: width 0.1s linear;
+}
+
 .rd-header {
   position: sticky;
   top: 0;
@@ -493,23 +583,17 @@ function getFileIcon(type: string | null | undefined): string {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 10px 20px;
-  background: color-mix(in srgb, var(--c-bg) 78%, transparent);
-  backdrop-filter: blur(12px);
+  padding: 8px var(--content-pad-x, 48px);
+  background: color-mix(in srgb, var(--c-bg2) 82%, transparent);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--c-border);
 }
 .rd-header-spacer { flex: 1; }
 
 .rd {
-  max-width: 720px;
-  margin: 28px auto 96px;
-  padding: 32px 36px;
-  background: var(--c-bg2);
-  border: 1px solid var(--c-border);
-  border-radius: 16px;
-  box-shadow: var(--c-card-shadow, 0 1px 3px rgba(0,0,0,0.04), 0 8px 24px rgba(0,0,0,0.04));
-  position: relative;
-  z-index: 1;
+  max-width: var(--content-w, 760px);
+  margin: 0 auto;
+  padding: var(--sp-8, 32px) var(--content-pad-x, 48px) 96px;
   animation: fadeIn 0.2s var(--ease);
 }
 
@@ -554,6 +638,97 @@ function getFileIcon(type: string | null | undefined): string {
 }
 .rd-btn-starred:hover {
   color: #d97706;
+}
+
+.rd-header-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--c-border2);
+  margin: 0 6px;
+}
+.rd-sys-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--c-border);
+  background: var(--c-bg2);
+  color: var(--c-t3);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.12s, color 0.12s;
+}
+.rd-sys-btn:hover {
+  border-color: var(--c-border2);
+  color: var(--c-t0);
+}
+.rd-sys-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.rd-profile-wrap {
+  position: relative;
+}
+.rd-avatar-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid var(--c-border2);
+  background: var(--c-gradient3);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--c-primary-text);
+  transition: border-color 0.12s;
+  user-select: none;
+}
+.rd-avatar-btn:hover {
+  border-color: var(--c-primary);
+}
+.rd-profile-drop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 200px;
+  background: var(--c-bg2);
+  border: 1px solid var(--c-border2);
+  border-radius: 10px;
+  box-shadow: var(--c-float-shadow);
+  padding: 6px;
+  z-index: 60;
+}
+.rd-profile-header {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--c-border);
+  margin-bottom: 4px;
+}
+.rd-profile-name {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--c-t0);
+}
+.rd-profile-email {
+  font-size: 11px;
+  color: var(--c-t3);
+  margin-top: 1px;
+}
+.rd-profile-item {
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--c-t1);
+  transition: background 0.08s;
+}
+.rd-profile-item:hover {
+  background: var(--c-hover);
+}
+.rd-profile-danger {
+  color: var(--c-danger);
 }
 
 .rd-subj {

@@ -103,15 +103,18 @@ async function selectEmail(email: EmailSummary) {
       </button>
     </div>
 
-    <div v-if="emailStore.loadingEmails" class="list-loading">
-      <div v-for="i in 5" :key="i" class="skeleton" />
-    </div>
+    <!-- 加载中遮罩（覆盖在列表上方，不闪烁不抖动） -->
+    <Transition name="list-fade">
+      <div v-if="emailStore.loadingEmails" class="list-loading-overlay">
+        <div class="list-spinner" />
+      </div>
+    </Transition>
 
-    <div v-else-if="emailStore.emailError" class="list-error">
+    <div v-if="emailStore.emailError && !emailStore.loadingEmails" class="list-error">
       <p>{{ emailStore.emailError }}</p>
     </div>
 
-    <div v-else-if="emailStore.emails.length === 0" class="list-empty">
+    <div v-else-if="emailStore.emails.length === 0 && !emailStore.loadingEmails" class="list-empty">
       <p>{{ emailStore.currentFilter === 'all' ? 'No emails here' : 'No matching emails' }}</p>
     </div>
 
@@ -325,22 +328,33 @@ async function selectEmail(email: EmailSummary) {
   white-space: nowrap;
 }
 
-.list-loading {
+/* 加载中覆盖层 — 不闪烁、不抖动 */
+.list-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--c-sidebar-bg, var(--c-bg2)) 85%, transparent);
+  backdrop-filter: blur(4px);
 }
-.skeleton {
-  height: 60px;
-  border-radius: 9px;
-  background: var(--c-bg3);
-  animation: pulse 1.5s ease-in-out infinite;
+.list-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--c-border);
+  border-top-color: var(--c-primary);
+  border-radius: 50%;
+  animation: listSpin 0.7s linear infinite;
 }
-@keyframes pulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 0.7; }
+@keyframes listSpin {
+  to { transform: rotate(360deg); }
 }
+
+/* 过渡 */
+.list-fade-enter-active { transition: opacity 0.15s; }
+.list-fade-leave-active { transition: opacity 0.2s; }
+.list-fade-enter-from, .list-fade-leave-to { opacity: 0; }
 
 .list-empty {
   display: flex;

@@ -46,11 +46,15 @@ function handleNav(item: { key: string; role?: string; disabled?: boolean }) {
   if (item.disabled) return
   if (item.key === 'starred') {
     emailStore.selectStarred()
+    ui.listDrawerOpen = true
     return
   }
   if (item.role) {
     const mb = emailStore.mailboxByRole(item.role)
-    if (mb) emailStore.selectMailbox(mb.id)
+    if (mb) {
+      emailStore.selectMailbox(mb.id)
+      ui.listDrawerOpen = true
+    }
   }
 }
 
@@ -175,6 +179,11 @@ function handleMouseLeave() {
   padding-bottom: 12px;
   z-index: 100;
   pointer-events: none;
+  opacity: 0.35;
+  transition: opacity 0.3s var(--ease);
+}
+.dock-wrap:hover {
+  opacity: 1;
 }
 
 .dock {

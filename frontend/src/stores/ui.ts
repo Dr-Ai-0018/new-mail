@@ -9,6 +9,13 @@ export interface ComposePrefill {
   inReplyToId?: string
 }
 
+export interface EmailTab {
+  id: string
+  subject: string
+  senderName: string
+  senderEmail: string
+}
+
 export const useUiStore = defineStore('ui', () => {
   const navMode = ref<NavMode>(
     (localStorage.getItem('kb-nav-mode') as NavMode) || 'dock',
@@ -21,6 +28,13 @@ export const useUiStore = defineStore('ui', () => {
   const commandPaletteOpen = ref(false)
   const profileDropdownOpen = ref(false)
   const shortcutsHelpOpen = ref(false)
+
+  // ── Stage UI state ──
+  const listDrawerOpen = ref(false)
+  const openTabs = ref<EmailTab[]>([])
+  const activeTabId = ref<string | null>(null)
+  const cardViewOpen = ref(false)
+  const zenMode = ref(false)
 
   function applyTheme() {
     document.documentElement.dataset['theme'] = theme.value
@@ -71,6 +85,42 @@ export const useUiStore = defineStore('ui', () => {
     commandPaletteOpen.value = false
     profileDropdownOpen.value = false
     shortcutsHelpOpen.value = false
+    cardViewOpen.value = false
+  }
+
+  // ── Tab management ──
+
+  function openTab(tab: EmailTab) {
+    if (!openTabs.value.find((t) => t.id === tab.id)) {
+      openTabs.value.push(tab)
+    }
+    activeTabId.value = tab.id
+  }
+
+  function closeTab(tabId: string) {
+    const idx = openTabs.value.findIndex((t) => t.id === tabId)
+    if (idx < 0) return
+    openTabs.value.splice(idx, 1)
+    if (activeTabId.value === tabId) {
+      const next = openTabs.value[Math.min(idx, openTabs.value.length - 1)]
+      activeTabId.value = next?.id ?? null
+    }
+  }
+
+  function switchTab(tabId: string) {
+    activeTabId.value = tabId
+  }
+
+  function toggleZenMode() {
+    zenMode.value = !zenMode.value
+  }
+
+  function toggleCardView() {
+    cardViewOpen.value = !cardViewOpen.value
+  }
+
+  function toggleListDrawer() {
+    listDrawerOpen.value = !listDrawerOpen.value
   }
 
   watch(theme, (val) => {
@@ -94,6 +144,11 @@ export const useUiStore = defineStore('ui', () => {
     commandPaletteOpen,
     profileDropdownOpen,
     shortcutsHelpOpen,
+    listDrawerOpen,
+    openTabs,
+    activeTabId,
+    cardViewOpen,
+    zenMode,
     toggleTheme,
     toggleNavMode,
     toggleCompose,
@@ -102,5 +157,11 @@ export const useUiStore = defineStore('ui', () => {
     toggleProfileDropdown,
     toggleShortcutsHelp,
     closeAllOverlays,
+    openTab,
+    closeTab,
+    switchTab,
+    toggleZenMode,
+    toggleCardView,
+    toggleListDrawer,
   }
 })

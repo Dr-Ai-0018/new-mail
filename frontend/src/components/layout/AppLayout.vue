@@ -52,6 +52,9 @@ function handleKeydown(e: KeyboardEvent) {
     return
   }
   if (e.key === 'Escape') {
+    if (ui.zenMode) { ui.zenMode = false; return }
+    if (ui.listDrawerOpen) { ui.listDrawerOpen = false; return }
+    if (ui.cardViewOpen) { ui.cardViewOpen = false; return }
     ui.closeAllOverlays()
     return
   }
@@ -65,6 +68,13 @@ function handleKeydown(e: KeyboardEvent) {
   if (key === '?') {
     e.preventDefault()
     ui.toggleShortcutsHelp()
+    return
+  }
+
+  // l → 列表抽屉
+  if (key === 'l') {
+    e.preventDefault()
+    ui.toggleListDrawer()
     return
   }
 
@@ -206,13 +216,13 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 </script>
 
 <template>
-  <div class="app-layout">
+  <div class="app-layout" :class="{ 'list-open': ui.listDrawerOpen }">
     <SidebarNav />
     <div class="app-main">
-      <TopBar />
       <slot />
     </div>
     <DockNav />
+    <TopBar />
     <ComposeModal />
     <CommandPalette />
     <ShortcutsHelp />

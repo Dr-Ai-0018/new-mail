@@ -56,6 +56,7 @@ function handleNav(item: { key: string; role?: string; disabled?: boolean; route
   if (item.key === 'starred') {
     emailStore.selectStarred()
     router.push('/mail/starred')
+    ui.listDrawerOpen = true
     return
   }
   if (item.role) {
@@ -63,6 +64,7 @@ function handleNav(item: { key: string; role?: string; disabled?: boolean; route
     if (mb) {
       emailStore.selectMailbox(mb.id)
       router.push(`/mail/${item.key}`)
+      ui.listDrawerOpen = true
     }
   }
 }
@@ -149,7 +151,11 @@ function getBadge(item: { role?: string }) {
   padding: 14px 0;
   gap: 1px;
   flex-shrink: 0;
-  z-index: 10;
+  z-index: 36;
+  transition: border-color 0.2s;
+}
+:global([data-nav='sidebar'].list-open) .sidebar {
+  border-right-color: transparent;
 }
 
 .sb-compose {

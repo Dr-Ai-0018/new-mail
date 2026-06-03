@@ -87,7 +87,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
 <style scoped>
 .top-ctrl {
   position: fixed;
-  top: 12px;
+  top: 10px;
   right: 14px;
   display: flex;
   gap: 5px;
@@ -95,31 +95,28 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
 }
 
 .tc-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  border: 1px solid var(--c-border);
-  background: var(--c-bg2);
-  color: var(--c-t2);
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--c-t3);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: border-color 0.12s, color 0.12s, box-shadow 0.12s, transform 0.12s;
-  box-shadow: var(--c-card-shadow);
+  transition: color 0.12s, background 0.12s;
 }
 .tc-btn:hover {
-  border-color: var(--c-border2);
   color: var(--c-t0);
-  transform: translateY(-1px);
-  box-shadow: var(--c-card-shadow2);
+  background: var(--c-hover);
 }
 .tc-btn:active {
-  transform: translateY(0) scale(0.94);
+  transform: scale(0.92);
 }
 .tc-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .profile-wrap {
@@ -127,24 +124,25 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
 }
 
 .tc-avatar {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  border: 1.5px solid var(--c-border2);
+  border: none;
   background: var(--c-gradient3);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--c-primary-text);
-  transition: border-color 0.12s, transform 0.15s var(--spring);
+  transition: transform 0.15s var(--spring), opacity 0.12s;
   user-select: none;
+  opacity: 0.7;
 }
 .tc-avatar:hover {
-  border-color: var(--c-primary);
-  transform: scale(1.08);
+  transform: scale(1.1);
+  opacity: 1;
 }
 
 .profile-drop {

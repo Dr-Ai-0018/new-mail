@@ -8,6 +8,24 @@
   --spring: cubic-bezier(0.22, 1.36, 0.62, 1);
   --bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --sidebar-w: 58px;
+
+  /* ── Space system ── */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+
+  /* ── Layout widths ── */
+  --list-w: 340px;
+  --content-w: 760px;
+  --content-pad-x: 48px;
+  --dock-h: 56px;
+  --dock-safe: 72px;
 }
 
 /* ======================== LIGHT THEME ======================== */
