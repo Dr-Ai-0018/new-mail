@@ -1,10 +1,12 @@
 """用户账户管理路由"""
 
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, invalidate_cached_password
 from app.middleware.rate_limit import rate_limit
 from app.models.user import User
 from app.schemas.user import (
@@ -20,7 +22,7 @@ from app.schemas.user import (
 from app.security.crypto import encrypt
 from app.security.password import hash_password, verify_password
 from app.security.token_store import revoke_refresh_tokens
-from app.services.audit import log_audit
+from app.services.audit import safe_log_audit
 from app.services.stalwart_admin import stalwart_admin
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -66,10 +68,17 @@ async def update_profile(
     db: AsyncSession = Depends(get_db),
     _: None = rate_limit("users-profile-patch", 60, 60, scope="user"),
 ):
-    await stalwart_admin.update_display_name(user.stalwart_username, req.display_name)
+    old_display_name = user.display_name
     user.display_name = req.display_name
     await db.commit()
     await db.refresh(user)
+    try:
+        await stalwart_admin.update_display_name(user.stalwart_username, req.display_name)
+    except Exception:
+        user.display_name = old_display_name
+        await db.commit()
+        await db.refresh(user)
+        raise
     return {"user": user}
 
 
@@ -86,14 +95,27 @@ async def change_password(
     if req.old_password == req.new_password:
         raise HTTPException(status_code=400, detail="新密码不能与旧密码相同")
 
-    new_app_password = await stalwart_admin.reset_app_password(user.stalwart_username)
+    previous_hash = user.hashed_password
+    previous_encrypted_password = user.encrypted_app_password
+    previous_token_version = user.token_version
+    new_app_password = secrets.token_urlsafe(32)
     user.hashed_password = hash_password(req.new_password)
     user.encrypted_app_password = encrypt(new_app_password)
     user.token_version += 1
     await db.commit()
     await db.refresh(user)
+    try:
+        await stalwart_admin.set_app_password(user.stalwart_username, new_app_password)
+    except Exception:
+        user.hashed_password = previous_hash
+        user.encrypted_app_password = previous_encrypted_password
+        user.token_version = previous_token_version
+        await db.commit()
+        await db.refresh(user)
+        raise
+    invalidate_cached_password(user.id)
     await revoke_refresh_tokens(user.id, fail_closed=False)
-    await log_audit(
+    await safe_log_audit(
         db,
         action="user.change_password",
         detail={},
@@ -115,13 +137,23 @@ async def delete_account(
     if not verify_password(req.password, user.hashed_password):
         raise HTTPException(status_code=400, detail="密码错误")
 
-    await stalwart_admin.delete_account(user.stalwart_username)
+    previous_is_active = user.is_active
+    previous_token_version = user.token_version
     user.is_active = False
     user.token_version += 1
     await db.commit()
     await db.refresh(user)
+    try:
+        await stalwart_admin.delete_account(user.stalwart_username)
+    except Exception:
+        user.is_active = previous_is_active
+        user.token_version = previous_token_version
+        await db.commit()
+        await db.refresh(user)
+        raise
+    invalidate_cached_password(user.id)
     await revoke_refresh_tokens(user.id, fail_closed=False)
-    await log_audit(
+    await safe_log_audit(
         db,
         action="user.delete_account",
         detail={},

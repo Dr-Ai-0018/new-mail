@@ -13,6 +13,7 @@ from app.deps import get_current_user
 from app.exceptions import StalwartError
 from app.middleware.rate_limit import rate_limit
 from app.models.user import User
+from app.logging_utils import format_log_fields
 from app.schemas.auth import (
     LoginRequest,
     RefreshRequest,
@@ -24,7 +25,7 @@ from app.security.crypto import encrypt
 from app.security.jwt import create_access_token, create_refresh_token, decode_token
 from app.security.password import hash_password, verify_password
 from app.security.token_store import refresh_token_exists, revoke_refresh_tokens, store_refresh_token
-from app.services.audit import log_audit
+from app.services.audit import safe_log_audit
 from app.services.system_config import get_system_config_map
 from app.services.stalwart_admin import stalwart_admin
 
@@ -52,7 +53,7 @@ async def register(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Username already taken")
 
-    email = f"{req.username}@example.com"
+    email = f"{req.username}@{settings.mail_domain}"
     first_user_count = await db.execute(select(func.count()).select_from(User))
     is_first_user = first_user_count.scalar_one() == 0
     is_configured_admin = bool(settings.admin_username) and req.username == settings.admin_username
@@ -65,10 +66,26 @@ async def register(
             display_name=req.display_name,
         )
     except StalwartError:
-        logger.exception("Stalwart mailbox creation failed for user %s", req.username)
+        logger.exception(
+            "auth_register %s",
+            format_log_fields(
+                username=req.username,
+                failure_stage="stalwart_create_account",
+                failure_type="stalwart_error",
+                ip=_client_ip(request),
+            ),
+        )
         raise HTTPException(status_code=502, detail="邮箱创建失败，请稍后重试")
     except Exception:
-        logger.exception("Unexpected mailbox creation failure for user %s", req.username)
+        logger.exception(
+            "auth_register %s",
+            format_log_fields(
+                username=req.username,
+                failure_stage="stalwart_create_account",
+                failure_type="unexpected_error",
+                ip=_client_ip(request),
+            ),
+        )
         raise HTTPException(status_code=500, detail="注册失败，请稍后重试")
 
     # 创建本地用户
@@ -85,7 +102,7 @@ async def register(
         db.add(user)
         await db.commit()
         await db.refresh(user)
-        await log_audit(
+        await safe_log_audit(
             db,
             action="auth.register",
             detail={"username": user.username, "is_admin": user.is_admin},
@@ -95,16 +112,59 @@ async def register(
         )
     except Exception:
         await db.rollback()
-        logger.exception("Database create user failed, cleaning stalwart account for %s", req.username)
+        logger.exception(
+            "auth_register %s",
+            format_log_fields(
+                username=req.username,
+                failure_stage="local_user_create",
+                cleanup="stalwart_delete_account",
+                ip=_client_ip(request),
+            ),
+        )
         try:
             await stalwart_admin.delete_account(req.username)
         except Exception:
-            logger.exception("Failed to cleanup stalwart account for %s", req.username)
+            logger.exception(
+                "auth_register %s",
+                format_log_fields(
+                    username=req.username,
+                    failure_stage="cleanup_stalwart_account",
+                    ip=_client_ip(request),
+                ),
+            )
         raise HTTPException(status_code=500, detail="注册失败，请稍后重试")
 
     access_token = create_access_token(user.id, user.username, user.token_version)
     refresh_token = create_refresh_token(user.id, user.token_version)
-    await store_refresh_token(user.id, refresh_token)
+    try:
+        await store_refresh_token(user.id, refresh_token)
+    except Exception:
+        await db.rollback()
+        try:
+            await db.delete(user)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            logger.exception(
+                "auth_register %s",
+                format_log_fields(
+                    username=req.username,
+                    failure_stage="rollback_local_user_after_token_store_failure",
+                    ip=_client_ip(request),
+                ),
+            )
+        try:
+            await stalwart_admin.delete_account(req.username)
+        except Exception:
+            logger.exception(
+                "auth_register %s",
+                format_log_fields(
+                    username=req.username,
+                    failure_stage="cleanup_stalwart_after_token_store_failure",
+                    ip=_client_ip(request),
+                ),
+            )
+        raise
 
     return TokenResponse(
         access_token=access_token,
@@ -123,7 +183,7 @@ async def login(
     user = result.scalar_one_or_none()
 
     if not user or not verify_password(req.password, user.hashed_password):
-        await log_audit(
+        await safe_log_audit(
             db,
             action="auth.login_failed",
             detail={"username": req.username},
@@ -134,7 +194,7 @@ async def login(
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     if not user.is_active:
-        await log_audit(
+        await safe_log_audit(
             db,
             action="auth.login_disabled",
             detail={"username": req.username},
@@ -154,12 +214,19 @@ async def login(
         user.is_admin = True
         await db.commit()
         await db.refresh(user)
-        logger.info("Auto-promoted user %s to admin (ADMIN_USERNAME match)", user.username)
+        logger.info(
+            "auth_login %s",
+            format_log_fields(
+                username=user.username,
+                event="auto_promote_admin",
+                reason="admin_username_match",
+            ),
+        )
 
     access_token = create_access_token(user.id, user.username, user.token_version)
     refresh_token = create_refresh_token(user.id, user.token_version)
     await store_refresh_token(user.id, refresh_token)
-    await log_audit(
+    await safe_log_audit(
         db,
         action="auth.login_success",
         detail={"username": user.username},
@@ -215,9 +282,11 @@ async def me(request: Request, user: User = Depends(get_current_user)):
     request_started_at = getattr(request.state, "auth_started_at", None)
     if request_started_at is not None:
         logger.info(
-            "auth.me timing user_id=%s total_ms=%.2f",
-            user.id,
-            (time.perf_counter() - request_started_at) * 1000,
+            "auth_me %s",
+            format_log_fields(
+                user_id=user.id,
+                total_ms=f"{(time.perf_counter() - request_started_at) * 1000:.2f}",
+            ),
         )
     return user
 

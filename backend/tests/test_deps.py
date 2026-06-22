@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 import pytest
@@ -47,6 +49,23 @@ def test_cached_password_reuses_plaintext(monkeypatch: pytest.MonkeyPatch):
     deps._pwd_cache.clear()
 
 
+def test_cached_password_can_be_explicitly_invalidated(monkeypatch: pytest.MonkeyPatch):
+    decrypt_calls: list[bytes] = []
+    deps._pwd_cache.clear()
+
+    def fake_decrypt(encrypted_password: bytes) -> str:
+        decrypt_calls.append(encrypted_password)
+        return f"pwd-{len(decrypt_calls)}"
+
+    monkeypatch.setattr(deps, "decrypt", fake_decrypt)
+
+    assert deps._get_cached_password(7, b"cipher-a") == "pwd-1"
+    deps.invalidate_cached_password(7)
+    assert deps._get_cached_password(7, b"cipher-a") == "pwd-2"
+    assert decrypt_calls == [b"cipher-a", b"cipher-a"]
+    deps._pwd_cache.clear()
+
+
 @pytest.mark.asyncio
 async def test_get_current_user_and_admin_paths(session_factory, user):
     access_token = create_access_token(user.id, user.username, user.token_version)
@@ -90,7 +109,7 @@ async def test_get_current_user_and_admin_paths(session_factory, user):
 
 
 @pytest.mark.asyncio
-async def test_get_jmap_client_success_and_decrypt_failure(monkeypatch: pytest.MonkeyPatch, user):
+async def test_get_jmap_client_success_and_decrypt_failure(monkeypatch: pytest.MonkeyPatch, user, caplog):
     deps._pwd_cache.clear()
     monkeypatch.setattr(deps, "decrypt", lambda encrypted_password: "app-password")
     monkeypatch.setattr(deps, "get_http_client", lambda: object())
@@ -100,13 +119,43 @@ async def test_get_jmap_client_success_and_decrypt_failure(monkeypatch: pytest.M
 
     deps._pwd_cache.clear()
     monkeypatch.setattr(deps, "decrypt", lambda encrypted_password: (_ for _ in ()).throw(ValueError("boom")))
-    with pytest.raises(HTTPException) as exc:
-        await deps.get_jmap_client(user)
+    with caplog.at_level(logging.ERROR, logger="app.deps"):
+        with pytest.raises(HTTPException) as exc:
+            await deps.get_jmap_client(user)
     assert exc.value.status_code == 500
+    assert any(
+        "jmap_client " in record.getMessage()
+        and f"user_id={user.id}" in record.getMessage()
+        and "outcome=credential_decrypt_failed" in record.getMessage()
+        for record in caplog.records
+    )
 
 
 @pytest.mark.asyncio
-async def test_token_store_roundtrip_and_fail_closed(fake_redis, monkeypatch: pytest.MonkeyPatch):
+async def test_get_jmap_client_reloads_after_password_ciphertext_changes(monkeypatch: pytest.MonkeyPatch, user):
+    deps._pwd_cache.clear()
+    decrypt_calls: list[bytes] = []
+
+    def fake_decrypt(encrypted_password: bytes) -> str:
+        decrypt_calls.append(encrypted_password)
+        return f"app-password-{len(decrypt_calls)}"
+
+    monkeypatch.setattr(deps, "decrypt", fake_decrypt)
+    monkeypatch.setattr(deps, "get_http_client", lambda: object())
+
+    first = await deps.get_jmap_client(user)
+    assert first.auth[1] == "app-password-1"
+    first_ciphertext = decrypt_calls[0]
+
+    user.encrypted_app_password = b"updated-ciphertext"
+    second = await deps.get_jmap_client(user)
+    assert second.auth[1] == "app-password-2"
+    assert decrypt_calls == [first_ciphertext, b"updated-ciphertext"]
+    deps._pwd_cache.clear()
+
+
+@pytest.mark.asyncio
+async def test_token_store_roundtrip_and_fail_closed(fake_redis, monkeypatch: pytest.MonkeyPatch, caplog):
     refresh_token = create_refresh_token(99)
     await store_refresh_token(99, refresh_token)
     assert await refresh_token_exists(99, refresh_token) is True
@@ -121,8 +170,24 @@ async def test_token_store_roundtrip_and_fail_closed(fake_redis, monkeypatch: py
     with pytest.raises(HTTPException) as unavailable:
         require_redis_client()
     assert unavailable.value.status_code == 503
-    assert await refresh_token_exists(99, refresh_token) is False
-    assert await revoke_refresh_tokens(99, fail_closed=False) is False
+    with caplog.at_level(logging.WARNING, logger="app.security.token_store"):
+        assert await refresh_token_exists(99, refresh_token) is False
+        assert await revoke_refresh_tokens(99, fail_closed=False) is False
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "token_store " in message
+        and "action=refresh_token_exists" in message
+        and "user_id=99" in message
+        and "outcome=redis_unavailable" in message
+        for message in messages
+    )
+    assert any(
+        "token_store " in message
+        and "action=revoke_refresh_tokens" in message
+        and "user_id=99" in message
+        and "outcome=redis_unavailable" in message
+        for message in messages
+    )
 
     class ErrorRedis:
         async def set(self, *args, **kwargs):

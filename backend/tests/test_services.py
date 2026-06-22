@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from types import SimpleNamespace
 
 import httpx
@@ -10,6 +11,7 @@ from app import http as http_module
 from app import redis as redis_module
 from app.exceptions import JMAPError, StalwartError
 from app.schema_guard import BASELINE_REVISION, ensure_database_schema
+from app.services import audit as audit_service
 from app.services.jmap_client import JMAPClient
 from app.services.stalwart_admin import StalwartAdminClient
 
@@ -69,10 +71,11 @@ class FakeHTTP:
         return self.stream_response
 
 
-class FakeAdminClientContext:
-    def __init__(self, responses: list[FakeResponse]):
-        self.responses = responses
+class FakeAdminJmapContext:
+    def __init__(self):
         self.calls: list[tuple[str, str, object]] = []
+        self.account: dict[str, object] | None = None
+        self.mailbox_password: str | None = None
 
     async def __aenter__(self):
         return self
@@ -82,19 +85,60 @@ class FakeAdminClientContext:
 
     async def post(self, path, json=None):
         self.calls.append(("POST", path, json))
-        return self.responses.pop(0)
+        method_calls = (json or {}).get("methodCalls", [])
+        first_name = method_calls[0][0]
 
-    async def delete(self, path):
-        self.calls.append(("DELETE", path, None))
-        return self.responses.pop(0)
+        if first_name == "x:Domain/query":
+            return FakeResponse({
+                "methodResponses": [
+                    ["x:Domain/query", {"ids": ["domain-1"]}, "c1"],
+                    ["x:Domain/get", {"list": [{"id": "domain-1", "name": "example.com", "aliases": []}]}, "c2"],
+                ]
+            })
 
-    async def get(self, path):
-        self.calls.append(("GET", path, None))
-        return self.responses.pop(0)
+        if first_name == "x:Account/set" and "create" in method_calls[0][1]:
+            created = method_calls[0][1]["create"]["new1"]
+            self.mailbox_password = created["credentials"][0]["secret"]
+            self.account = {
+                "id": "acc-1",
+                "name": created["name"],
+                "emailAddress": f'{created["name"]}@example.com',
+                "description": created["description"],
+                "credentials": created["credentials"],
+            }
+            return FakeResponse({
+                "methodResponses": [["x:Account/set", {"created": {"new1": {"id": "acc-1"}}}, "c1"]],
+            })
 
-    async def patch(self, path, json=None):
-        self.calls.append(("PATCH", path, json))
-        return self.responses.pop(0)
+        if first_name == "x:Account/query":
+            ids = ["acc-1"] if self.account else []
+            return FakeResponse({
+                "methodResponses": [
+                    ["x:Account/query", {"ids": ids}, "c1"],
+                    ["x:Account/get", {"list": [self.account] if self.account else []}, "c2"],
+                ]
+            })
+
+        if first_name == "x:Account/set" and "update" in method_calls[0][1]:
+            update = next(iter(method_calls[0][1]["update"].values()))
+            if self.account is not None:
+                if "description" in update:
+                    self.account["description"] = update["description"]
+                if "credentials" in update:
+                    self.account["credentials"] = update["credentials"]
+                    self.mailbox_password = update["credentials"][0]["secret"]
+            return FakeResponse({
+                "methodResponses": [["x:Account/set", {"updated": {"acc-1": None}}, "c1"]],
+            })
+
+        if first_name == "x:Account/set" and "destroy" in method_calls[0][1]:
+            self.account = None
+            self.mailbox_password = None
+            return FakeResponse({
+                "methodResponses": [["x:Account/set", {"destroyed": ["acc-1"]}, "c1"]],
+            })
+
+        return FakeResponse({"methodResponses": []})
 
 
 @pytest.mark.asyncio
@@ -348,24 +392,149 @@ async def test_upload_blob_distinguishes_timeout_and_connect_errors():
 @pytest.mark.asyncio
 async def test_stalwart_admin_methods(monkeypatch):
     client = StalwartAdminClient()
-    fake_context = FakeAdminClientContext([
-        FakeResponse({}, 200),
-        FakeResponse({}, 200),
-        FakeResponse({"data": {"name": "tester"}}, 200),
-        FakeResponse({}, 200),
-        FakeResponse({}, 200),
-        FakeResponse({"data": {"items": [{"name": "tester"}]}}, 200),
-    ])
+    fake_context = FakeAdminJmapContext()
     monkeypatch.setattr(client, "_client", lambda: fake_context)
 
     created = await client.create_account("tester", "Tester")
     assert created
-    await client.delete_account("tester")
-    assert await client.get_account("tester") == {"name": "tester"}
+
+    fetched = await client.get_account("tester")
+    assert fetched is not None
+    assert fetched["name"] == "tester"
+    assert fetched["description"] == "Tester"
+
     new_password = await client.reset_app_password("tester")
     assert new_password
+
+    update_password_call = next(
+        call for call in fake_context.calls
+        if call[0] == "POST"
+        and call[1] == "/api"
+        and call[2]["methodCalls"][0][0] == "x:Account/set"
+        and "update" in call[2]["methodCalls"][0][1]
+        and "credentials" in next(iter(call[2]["methodCalls"][0][1]["update"].values()))
+    )
+    assert update_password_call[0] == "POST"
+    assert update_password_call[1] == "/api"
+    assert update_password_call[2]["methodCalls"][0][0] == "x:Account/set"
+    assert update_password_call[2]["methodCalls"][0][1]["update"]["acc-1"]["credentials"] == [
+        {"@type": "Password", "secret": new_password},
+    ]
+
     await client.update_display_name("tester", "Renamed")
-    assert await client.list_accounts() == [{"name": "tester"}]
+    listed = await client.list_accounts()
+    assert listed == [{
+        "id": "acc-1",
+        "name": "tester",
+        "emailAddress": "tester@example.com",
+        "description": "Renamed",
+        "credentials": [{"@type": "Password", "secret": new_password}],
+    }]
+
+    await client.delete_account("tester")
+    assert await client.get_account("tester") is None
+
+
+@pytest.mark.asyncio
+async def test_stalwart_admin_falls_back_to_legacy_for_compatibility(monkeypatch):
+    client = StalwartAdminClient()
+    fake_context = FakeAdminJmapContext()
+    legacy_calls: list[tuple[str, str]] = []
+
+    async def modern_fail(http_client, username: str, display_name: str) -> str:
+        raise JMAPError("unsupported")
+
+    async def legacy_create(http_client, username: str, display_name: str) -> str:
+        legacy_calls.append(("create", username))
+        return "legacy-password"
+
+    monkeypatch.setattr(client, "_client", lambda: fake_context)
+    monkeypatch.setattr(client, "_modern_create_account", modern_fail)
+    monkeypatch.setattr(client, "_legacy_create_account", legacy_create)
+
+    created = await client.create_account("legacy-user", "Legacy User")
+    assert created == "legacy-password"
+    assert legacy_calls == [("create", "legacy-user")]
+
+
+@pytest.mark.asyncio
+async def test_stalwart_admin_does_not_fallback_on_non_compat_errors(monkeypatch):
+    client = StalwartAdminClient()
+    fake_context = FakeAdminJmapContext()
+    legacy_used = False
+
+    async def modern_fail(http_client, username: str, display_name: str) -> str:
+        raise StalwartError("timeout", status_code=502, detail={"upstream_status": 502})
+
+    async def legacy_create(http_client, username: str, display_name: str) -> str:
+        nonlocal legacy_used
+        legacy_used = True
+        return "legacy-password"
+
+    monkeypatch.setattr(client, "_client", lambda: fake_context)
+    monkeypatch.setattr(client, "_modern_create_account", modern_fail)
+    monkeypatch.setattr(client, "_legacy_create_account", legacy_create)
+
+    with pytest.raises(StalwartError) as exc:
+        await client.create_account("broken-user", "Broken User")
+    assert exc.value.detail == {"upstream_status": 502}
+    assert legacy_used is False
+
+
+@pytest.mark.asyncio
+async def test_stalwart_admin_logs_stable_fields(monkeypatch, caplog):
+    client = StalwartAdminClient()
+    fake_context = FakeAdminJmapContext()
+    legacy_calls: list[tuple[str, str]] = []
+
+    async def modern_fail(http_client, username: str, display_name: str) -> str:
+        raise JMAPError("unsupported")
+
+    async def legacy_create(http_client, username: str, display_name: str) -> str:
+        legacy_calls.append(("create", username))
+        return "legacy-password"
+
+    monkeypatch.setattr(client, "_client", lambda: fake_context)
+    monkeypatch.setattr(client, "_modern_create_account", modern_fail)
+    monkeypatch.setattr(client, "_legacy_create_account", legacy_create)
+
+    with caplog.at_level(logging.INFO, logger="app.services.stalwart_admin"):
+        created = await client.create_account("logged-user", "Logged User")
+
+    assert created == "legacy-password"
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "operation=create_account" in message
+        and "path_mode=management_jmap" in message
+        and "fallback_used=True" in message
+        and "fallback_reason=management_jmap_error" in message
+        and "username=logged-user" in message
+        for message in messages
+    )
+    assert any(
+        "operation=create_account" in message
+        and "path_mode=legacy_principal" in message
+        and "fallback_used=True" in message
+        and "username=logged-user" in message
+        for message in messages
+    )
+
+
+@pytest.mark.asyncio
+async def test_safe_log_audit_swallows_failures(session_factory, monkeypatch):
+    async with session_factory() as session:
+        async def fake_log_audit(*args, **kwargs):
+            raise RuntimeError("audit failed")
+
+        monkeypatch.setattr(audit_service, "log_audit", fake_log_audit)
+
+        ok = await audit_service.safe_log_audit(
+            session,
+            action="test.audit_failure",
+            detail={"x": 1},
+            commit=True,
+        )
+        assert ok is False
 
 
 @pytest.mark.asyncio

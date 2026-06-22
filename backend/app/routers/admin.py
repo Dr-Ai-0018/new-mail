@@ -10,7 +10,7 @@ from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.deps import get_admin_user
+from app.deps import get_admin_user, invalidate_cached_password
 from app.middleware.rate_limit import rate_limit
 from app.models.audit_log import AuditLog
 from app.models.system_config import SystemConfig
@@ -26,10 +26,11 @@ from app.schemas.admin import (
     SystemConfigResponse,
     SystemConfigUpdateRequest,
 )
+from app.security.crypto import decrypt
 from app.security.crypto import encrypt
 from app.security.password import hash_password
 from app.security.token_store import revoke_refresh_tokens
-from app.services.audit import log_audit
+from app.services.audit import safe_log_audit
 from app.services.stalwart_admin import stalwart_admin
 from app.services.system_config import (
     DEFAULT_SYSTEM_CONFIG,
@@ -140,20 +141,29 @@ async def update_user(
         if updates.get("is_admin") is False:
             raise HTTPException(status_code=400, detail="管理员不能降级自己")
 
+    old_display_name = user.display_name
     if "display_name" in updates:
-        await stalwart_admin.update_display_name(user.stalwart_username, updates["display_name"])
         user.display_name = updates["display_name"]
     if "is_active" in updates:
         user.is_active = updates["is_active"]
         if updates["is_active"] is False:
             user.token_version += 1
+            invalidate_cached_password(user.id)
             await revoke_refresh_tokens(user.id, fail_closed=False)
     if "is_admin" in updates:
         user.is_admin = updates["is_admin"]
 
     await db.commit()
     await db.refresh(user)
-    await log_audit(
+    try:
+        if "display_name" in updates:
+            await stalwart_admin.update_display_name(user.stalwart_username, updates["display_name"])
+    except Exception:
+        user.display_name = old_display_name
+        await db.commit()
+        await db.refresh(user)
+        raise
+    await safe_log_audit(
         db,
         action="admin.user_update",
         detail={"target_user_id": user.id, "updates": req.model_dump(exclude_none=True, by_alias=True)},
@@ -182,8 +192,9 @@ async def disable_user(
     user.token_version += 1
     await db.commit()
     await db.refresh(user)
+    invalidate_cached_password(user.id)
     await revoke_refresh_tokens(user.id, fail_closed=False)
-    await log_audit(
+    await safe_log_audit(
         db,
         action="admin.user_disable",
         detail={"target_user_id": user.id},
@@ -206,15 +217,30 @@ async def reset_user_password(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    previous_hash = user.hashed_password
+    previous_encrypted_password = user.encrypted_app_password
+    previous_token_version = user.token_version
+    previous_app_password = decrypt(previous_encrypted_password)
     temp_password = _temporary_password()
-    new_app_password = await stalwart_admin.reset_app_password(user.stalwart_username)
+    new_app_password = secrets.token_urlsafe(32)
     user.hashed_password = hash_password(temp_password)
     user.encrypted_app_password = encrypt(new_app_password)
     user.token_version += 1
     await db.commit()
     await db.refresh(user)
+    try:
+        await stalwart_admin.set_app_password(user.stalwart_username, new_app_password)
+    except Exception:
+        user.hashed_password = previous_hash
+        user.encrypted_app_password = previous_encrypted_password
+        user.token_version = previous_token_version
+        await db.commit()
+        await db.refresh(user)
+        await stalwart_admin.set_app_password(user.stalwart_username, previous_app_password)
+        raise
+    invalidate_cached_password(user.id)
     await revoke_refresh_tokens(user.id, fail_closed=False)
-    await log_audit(
+    await safe_log_audit(
         db,
         action="admin.user_reset_password",
         detail={"target_user_id": user.id},
@@ -258,7 +284,7 @@ async def patch_admin_config(
         await set_rate_limit_multiplier_cache(updates["rate_limit_multiplier"])
     else:
         clear_system_config_cache()
-    await log_audit(
+    await safe_log_audit(
         db,
         action="admin.config_update",
         detail={"updates": req.model_dump(exclude_none=True, by_alias=True)},

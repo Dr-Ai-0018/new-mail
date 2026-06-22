@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.http import get_http_client
+from app.logging_utils import format_log_fields
 from app.models.user import User
 from app.security.crypto import decrypt
 from app.security.jwt import decode_token
@@ -35,6 +36,10 @@ def _get_cached_password(user_id: int, encrypted_password: bytes) -> str:
     return password
 
 
+def invalidate_cached_password(user_id: int) -> None:
+    _pwd_cache.pop(user_id, None)
+
+
 async def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -52,6 +57,13 @@ async def get_current_user(
         token_version = int(payload.get("ver", 0))
         decode_ms = (time.perf_counter() - decode_start) * 1000
     except Exception:
+        logger.warning(
+            "auth_current_user %s",
+            format_log_fields(
+                path=request.url.path,
+                outcome="invalid_token",
+            ),
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
     db_start = time.perf_counter()
@@ -60,16 +72,37 @@ async def get_current_user(
     db_ms = (time.perf_counter() - db_start) * 1000
     total_ms = (time.perf_counter() - request_start) * 1000
     logger.info(
-        "auth.current_user timing user_id=%s decode_ms=%.2f db_ms=%.2f total_ms=%.2f path=%s",
-        user_id,
-        decode_ms,
-        db_ms,
-        total_ms,
-        request.url.path,
+        "auth_current_user %s",
+        format_log_fields(
+            user_id=user_id,
+            decode_ms=f"{decode_ms:.2f}",
+            db_ms=f"{db_ms:.2f}",
+            total_ms=f"{total_ms:.2f}",
+            path=request.url.path,
+            outcome="resolved",
+        ),
     )
     if not user or not user.is_active:
+        logger.warning(
+            "auth_current_user %s",
+            format_log_fields(
+                user_id=user_id,
+                path=request.url.path,
+                outcome="user_missing_or_inactive",
+            ),
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
     if user.token_version != token_version:
+        logger.warning(
+            "auth_current_user %s",
+            format_log_fields(
+                user_id=user_id,
+                path=request.url.path,
+                token_version=token_version,
+                current_token_version=user.token_version,
+                outcome="token_revoked",
+            ),
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token revoked")
     return user
 
@@ -79,6 +112,14 @@ async def get_jmap_client(user: User = Depends(get_current_user)) -> JMAPClient:
     try:
         app_password = _get_cached_password(user.id, user.encrypted_app_password)
     except Exception:
+        logger.exception(
+            "jmap_client %s",
+            format_log_fields(
+                user_id=user.id,
+                username=user.stalwart_username,
+                outcome="credential_decrypt_failed",
+            ),
+        )
         raise HTTPException(status_code=500, detail="邮箱凭据异常，请联系管理员")
     return JMAPClient(
         username=user.stalwart_username,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import HTTPException
 import pytest
 from sqlalchemy import select
@@ -47,7 +49,34 @@ async def test_register_success(client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_register_handles_stalwart_failures(client, monkeypatch):
+async def test_register_and_login_survive_audit_failures(client, monkeypatch):
+    async def fake_create_account(username: str, display_name: str) -> str:
+        return "generated-app-password"
+
+    async def fake_safe_log_audit(*args, **kwargs) -> bool:
+        return False
+
+    monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fake_create_account)
+    monkeypatch.setattr(auth_router, "safe_log_audit", fake_safe_log_audit)
+
+    register = await client.post("/api/v1/auth/register", json={
+        "username": "auditfail",
+        "password": "StrongPass1",
+        "display_name": "Audit Fail",
+    })
+    assert register.status_code == 201
+    assert register.json()["access_token"]
+
+    login = await client.post("/api/v1/auth/login", json={
+        "username": "auditfail",
+        "password": "StrongPass1",
+    })
+    assert login.status_code == 200
+    assert login.json()["access_token"]
+
+
+@pytest.mark.asyncio
+async def test_register_handles_stalwart_failures(client, monkeypatch, caplog):
     async def fail_with_stalwart(username: str, display_name: str) -> str:
         raise StalwartError("boom")
 
@@ -55,12 +84,20 @@ async def test_register_handles_stalwart_failures(client, monkeypatch):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fail_with_stalwart)
-    stale = await client.post("/api/v1/auth/register", json={
-        "username": "staleuser",
-        "password": "StrongPass1",
-        "display_name": "Stale User",
-    })
+    with caplog.at_level(logging.ERROR, logger="app.routers.auth"):
+        stale = await client.post("/api/v1/auth/register", json={
+            "username": "staleuser",
+            "password": "StrongPass1",
+            "display_name": "Stale User",
+        })
     assert stale.status_code == 502
+    assert any(
+        "auth_register " in record.getMessage()
+        and "username=staleuser" in record.getMessage()
+        and "failure_stage=stalwart_create_account" in record.getMessage()
+        and "failure_type=stalwart_error" in record.getMessage()
+        for record in caplog.records
+    )
 
     monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fail_with_generic)
     generic = await client.post("/api/v1/auth/register", json={

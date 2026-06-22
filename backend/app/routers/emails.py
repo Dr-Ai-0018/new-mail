@@ -33,7 +33,7 @@ from app.schemas.email import (
     SendEmailResponse,
     sanitize_attachment_name,
 )
-from app.services.audit import log_audit
+from app.services.audit import safe_log_audit
 from app.services.jmap_client import JMAPClient
 
 router = APIRouter(prefix="/emails", tags=["emails"])
@@ -124,7 +124,7 @@ async def send_email(
         attachments=[attachment.model_dump(by_alias=True, exclude_none=True) for attachment in req.attachments],
     )
     sent_email_id = jmap.extract_sent_email_id(result)
-    await log_audit(
+    await safe_log_audit(
         db,
         action="email.send",
         detail={"subject": req.subject, "to_count": len(req.to), "email_id": sent_email_id},

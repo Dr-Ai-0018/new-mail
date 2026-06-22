@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     stalwart_url: str = "https://mail.example.com"
     stalwart_admin_user: str = ""
     stalwart_admin_pass: str = ""
+    mail_domain: str = "example.com"
 
     # AES encryption for app-passwords
     aes_key: str = "change-me-32-byte-aes-key-here!!"  # 必须32字节
