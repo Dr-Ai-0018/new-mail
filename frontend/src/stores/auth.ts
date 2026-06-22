@@ -10,6 +10,11 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const loading = ref(false)
 
+  function resetSessionState() {
+    useEmailStore().reset()
+    useUiStore().reset()
+  }
+
   const isLoggedIn = computed(() => !!user.value)
   const displayName = computed(() => user.value?.display_name ?? user.value?.username ?? '')
   const userEmail = computed(() => user.value?.email ?? '')
@@ -25,6 +30,7 @@ export const useAuthStore = defineStore('auth', () => {
     loading.value = true
     try {
       await authApi.login({ username, password })
+      resetSessionState()
       await fetchUser()
     } finally {
       loading.value = false
@@ -35,6 +41,7 @@ export const useAuthStore = defineStore('auth', () => {
     loading.value = true
     try {
       await authApi.register({ username, password, display_name: displayName })
+      resetSessionState()
       await fetchUser()
     } finally {
       loading.value = false
@@ -52,8 +59,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout() {
     await authApi.logout()
     user.value = null
-    useEmailStore().reset()
-    useUiStore().reset()
+    resetSessionState()
   }
 
   async function tryRestore() {
@@ -61,8 +67,7 @@ export const useAuthStore = defineStore('auth', () => {
     await fetchUser()
     if (!user.value) {
       api.clearTokens()
-      useEmailStore().reset()
-      useUiStore().reset()
+      resetSessionState()
     }
   }
 

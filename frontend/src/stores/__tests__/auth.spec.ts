@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '../auth'
+import { useEmailStore } from '../email'
+import { useUiStore } from '../ui'
 
 // Mock the API modules
 vi.mock('@/api/auth', () => ({
@@ -144,6 +146,30 @@ describe('auth store', () => {
       })
       expect(store.user).toEqual(mockUser)
     })
+
+    it('should clear stale email and ui state before finishing register', async () => {
+      vi.mocked(authApi.register).mockResolvedValue({
+        access_token: 'at',
+        refresh_token: 'rt',
+        token_type: 'bearer',
+      })
+      vi.mocked(authApi.getMe).mockResolvedValue(mockUser)
+
+      const authStore = useAuthStore()
+      const emailStore = useEmailStore()
+      const uiStore = useUiStore()
+      emailStore.currentMailboxId = 'mb-old'
+      emailStore.selectedEmail = { id: 'old-email' } as any
+      uiStore.openTabs = [{ id: 'old-tab', subject: 'Old', senderName: 'A', senderEmail: 'a@b.c' }]
+      uiStore.activeTabId = 'old-tab'
+
+      await authStore.register('testuser', 'password123', 'Test User')
+
+      expect(emailStore.currentMailboxId).toBeNull()
+      expect(emailStore.selectedEmail).toBeNull()
+      expect(uiStore.openTabs).toEqual([])
+      expect(uiStore.activeTabId).toBeNull()
+    })
   })
 
   describe('logout', () => {
@@ -157,6 +183,26 @@ describe('auth store', () => {
       expect(authApi.logout).toHaveBeenCalled()
       expect(store.user).toBeNull()
       expect(store.isLoggedIn).toBe(false)
+    })
+
+    it('should reset email and ui session state on logout', async () => {
+      vi.mocked(authApi.logout).mockResolvedValue(undefined)
+
+      const authStore = useAuthStore()
+      const emailStore = useEmailStore()
+      const uiStore = useUiStore()
+      authStore.user = mockUser
+      emailStore.currentMailboxId = 'mb-1'
+      emailStore.selectedEmail = { id: 'em-1' } as any
+      uiStore.openTabs = [{ id: 'em-1', subject: 'Hello', senderName: 'Alice', senderEmail: 'alice@example.com' }]
+      uiStore.activeTabId = 'em-1'
+
+      await authStore.logout()
+
+      expect(emailStore.currentMailboxId).toBeNull()
+      expect(emailStore.selectedEmail).toBeNull()
+      expect(uiStore.openTabs).toEqual([])
+      expect(uiStore.activeTabId).toBeNull()
     })
   })
 
@@ -186,10 +232,17 @@ describe('auth store', () => {
       vi.mocked(authApi.getMe).mockRejectedValue(new Error('unauthorized'))
 
       const store = useAuthStore()
+      const emailStore = useEmailStore()
+      const uiStore = useUiStore()
+      emailStore.currentMailboxId = 'mb-stale'
+      uiStore.openTabs = [{ id: 'stale', subject: 'Old', senderName: 'A', senderEmail: 'a@b.c' }]
+
       await store.tryRestore()
 
       expect(store.user).toBeNull()
       expect(api.clearTokens).toHaveBeenCalled()
+      expect(emailStore.currentMailboxId).toBeNull()
+      expect(uiStore.openTabs).toEqual([])
 
       Object.defineProperty(api, 'isAuthenticated', { value: false, configurable: true })
     })
