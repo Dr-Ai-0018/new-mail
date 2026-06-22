@@ -370,6 +370,9 @@ describe('email store', () => {
       vi.mocked(emailApi.batchEmails).mockResolvedValue({ success: 2, failed: 0 })
 
       const store = useEmailStore()
+      store.mailboxes = mockMailboxes.map((m) => ({ ...m }))
+      store.currentMailboxId = 'mb-1'
+      store.totalEmails = 3
       store.emails = [...mockEmails]
       store.selectedIds = new Set(['em-1', 'em-2'])
 
@@ -381,6 +384,8 @@ describe('email store', () => {
       })
       expect(store.emails).toHaveLength(1)
       expect(store.emails[0]!.id).toBe('em-3')
+      expect(store.totalEmails).toBe(1)
+      expect(store.mailboxes[0]!.unreadEmails).toBe(3)
       expect(store.selectedIds.size).toBe(0)
     })
 
@@ -404,12 +409,47 @@ describe('email store', () => {
       vi.mocked(emailApi.batchEmails).mockResolvedValue({ success: 1, failed: 0 })
 
       const store = useEmailStore()
+      store.mailboxes = mockMailboxes.map((m) => ({ ...m }))
+      store.currentMailboxId = 'mb-1'
       store.emails = [{ ...mockEmails[1]!, keywords: {} }]
       store.selectedIds = new Set(['em-2'])
 
       await store.batchMarkRead()
 
       expect(store.emails[0]!.keywords?.['$seen']).toBe(true)
+      expect(store.mailboxes[0]!.unreadEmails).toBe(2)
+    })
+
+    it('batchMarkUnread should restore unread count for read emails', async () => {
+      vi.mocked(emailApi.batchEmails).mockResolvedValue({ success: 1, failed: 0 })
+
+      const store = useEmailStore()
+      store.mailboxes = mockMailboxes.map((m) => ({ ...m }))
+      store.currentMailboxId = 'mb-1'
+      store.emails = [{ ...mockEmails[0]!, keywords: { '$seen': true } }]
+      store.selectedIds = new Set(['em-1'])
+
+      await store.batchMarkUnread()
+
+      expect(store.emails[0]!.keywords?.['$seen']).toBeUndefined()
+      expect(store.mailboxes[0]!.unreadEmails).toBe(4)
+    })
+
+    it('batchArchive should reduce total and unread counts', async () => {
+      vi.mocked(emailApi.batchEmails).mockResolvedValue({ success: 1, failed: 0 })
+
+      const store = useEmailStore()
+      store.mailboxes = mockMailboxes.map((m) => ({ ...m }))
+      store.currentMailboxId = 'mb-1'
+      store.totalEmails = 3
+      store.emails = [{ ...mockEmails[1]!, keywords: {} }, { ...mockEmails[0]! }]
+      store.selectedIds = new Set(['em-2'])
+
+      await store.batchArchive()
+
+      expect(store.emails).toHaveLength(1)
+      expect(store.totalEmails).toBe(2)
+      expect(store.mailboxes[0]!.unreadEmails).toBe(2)
     })
   })
 

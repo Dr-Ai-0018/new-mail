@@ -34,6 +34,20 @@ export const useEmailStore = defineStore('email', () => {
     return inbox?.unreadEmails ?? 0
   })
 
+  function currentMailboxEntry() {
+    if (!currentMailboxId.value) return null
+    return mailboxes.value.find((m) => m.id === currentMailboxId.value) ?? null
+  }
+
+  function decrementCurrentMailboxUnreadIfNeeded(email: EmailSummary | EmailDetail | null | undefined) {
+    if (!email || !currentMailboxId.value) return
+    if (email.keywords?.['$seen']) return
+    const mailbox = currentMailboxEntry()
+    if (mailbox && mailbox.unreadEmails != null && mailbox.unreadEmails > 0) {
+      mailbox.unreadEmails--
+    }
+  }
+
   function mailboxByRole(role: string): Mailbox | undefined {
     return mailboxes.value.find((m) => m.role === role)
   }
@@ -159,20 +173,24 @@ export const useEmailStore = defineStore('email', () => {
   async function deleteSelectedEmail() {
     if (!selectedEmail.value) return
     const id = selectedEmail.value.id
+    const listEmail = emails.value.find((e) => e.id === id)
     await emailApi.deleteEmail(id)
     emails.value = emails.value.filter((e) => e.id !== id)
     selectedEmail.value = null
     totalEmails.value = Math.max(0, totalEmails.value - 1)
+    decrementCurrentMailboxUnreadIfNeeded(listEmail)
     useUiStore().closeTab(id)
   }
 
   async function deleteEmailById(emailId: string) {
+    const listEmail = emails.value.find((e) => e.id === emailId)
     await emailApi.deleteEmail(emailId)
     emails.value = emails.value.filter((e) => e.id !== emailId)
     if (selectedEmail.value?.id === emailId) {
       selectedEmail.value = null
     }
     totalEmails.value = Math.max(0, totalEmails.value - 1)
+    decrementCurrentMailboxUnreadIfNeeded(listEmail)
     useUiStore().closeTab(emailId)
   }
 
@@ -199,12 +217,14 @@ export const useEmailStore = defineStore('email', () => {
   }
 
   async function archiveEmail(emailId: string) {
+    const listEmail = emails.value.find((e) => e.id === emailId)
     await emailApi.archiveEmail(emailId)
     emails.value = emails.value.filter((e) => e.id !== emailId)
     if (selectedEmail.value?.id === emailId) {
       selectedEmail.value = null
     }
     totalEmails.value = Math.max(0, totalEmails.value - 1)
+    decrementCurrentMailboxUnreadIfNeeded(listEmail)
     useUiStore().closeTab(emailId)
   }
 
@@ -332,12 +352,18 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchDelete() {
     const ids = [...selectedIds.value]
+    const affectedEmails = emails.value.filter((e) => selectedIds.value.has(e.id))
     const result = await emailApi.batchEmails({ ids, action: 'delete' })
     emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
     if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
       selectedEmail.value = null
     }
     totalEmails.value = Math.max(0, totalEmails.value - result.success)
+    const unreadRemoved = affectedEmails.filter((e) => !e.keywords?.['$seen']).length
+    const mailbox = currentMailboxEntry()
+    if (mailbox && mailbox.unreadEmails != null) {
+      mailbox.unreadEmails = Math.max(0, mailbox.unreadEmails - unreadRemoved)
+    }
     const ui = useUiStore()
     for (const id of ids) {
       ui.closeTab(id)
@@ -358,12 +384,18 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchArchive() {
     const ids = [...selectedIds.value]
+    const affectedEmails = emails.value.filter((e) => selectedIds.value.has(e.id))
     const result = await emailApi.batchEmails({ ids, action: 'archive' })
     emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
     if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
       selectedEmail.value = null
     }
     totalEmails.value = Math.max(0, totalEmails.value - result.success)
+    const unreadRemoved = affectedEmails.filter((e) => !e.keywords?.['$seen']).length
+    const mailbox = currentMailboxEntry()
+    if (mailbox && mailbox.unreadEmails != null) {
+      mailbox.unreadEmails = Math.max(0, mailbox.unreadEmails - unreadRemoved)
+    }
     const ui = useUiStore()
     for (const id of ids) {
       ui.closeTab(id)
@@ -373,6 +405,7 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchMarkRead() {
     const ids = [...selectedIds.value]
+    const changedUnread = emails.value.filter((e) => selectedIds.value.has(e.id) && !e.keywords?.['$seen']).length
     await emailApi.batchEmails({ ids, action: 'read' })
     for (const e of emails.value) {
       if (selectedIds.value.has(e.id)) {
@@ -380,15 +413,24 @@ export const useEmailStore = defineStore('email', () => {
         e.keywords['$seen'] = true
       }
     }
+    const mailbox = currentMailboxEntry()
+    if (mailbox && mailbox.unreadEmails != null) {
+      mailbox.unreadEmails = Math.max(0, mailbox.unreadEmails - changedUnread)
+    }
   }
 
   async function batchMarkUnread() {
     const ids = [...selectedIds.value]
+    const changedRead = emails.value.filter((e) => selectedIds.value.has(e.id) && !!e.keywords?.['$seen']).length
     await emailApi.batchEmails({ ids, action: 'unread' })
     for (const e of emails.value) {
       if (selectedIds.value.has(e.id) && e.keywords) {
         delete e.keywords['$seen']
       }
+    }
+    const mailbox = currentMailboxEntry()
+    if (mailbox && mailbox.unreadEmails != null) {
+      mailbox.unreadEmails += changedRead
     }
   }
 
