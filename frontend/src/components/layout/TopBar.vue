@@ -8,11 +8,18 @@ const ui = useUiStore()
 const auth = useAuthStore()
 const router = useRouter()
 const profileRef = ref<HTMLElement | null>(null)
+const loggingOut = ref(false)
 
-function handleLogout() {
-  auth.logout()
+async function handleLogout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
   ui.profileDropdownOpen = false
-  router.push('/login')
+  try {
+    await auth.logout()
+    await router.push('/login')
+  } finally {
+    loggingOut.value = false
+  }
 }
 
 function handleClickOutside(e: MouseEvent) {
@@ -76,7 +83,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
               <polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" />
             </svg>
-            Log out
+            {{ loggingOut ? 'Logging out…' : 'Log out' }}
           </div>
         </div>
       </Transition>

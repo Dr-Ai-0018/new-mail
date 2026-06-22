@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import type { Mailbox, EmailSummary, EmailDetail } from '@/types'
 import type { ListEmailsParams } from '@/api/emails'
 import * as emailApi from '@/api/emails'
+import { useUiStore } from '@/stores/ui'
 
 export type FilterKey = 'all' | 'unread' | 'flagged' | 'attachments'
 
@@ -88,6 +89,7 @@ export const useEmailStore = defineStore('email', () => {
 
   const hasMore = computed(() => emails.value.length < totalEmails.value)
   const loadingMore = ref(false)
+  let threadRequestSeq = 0
 
   async function fetchEmails(limit = 50, position = 0) {
     if (!currentMailboxId.value && !isStarredView.value) return
@@ -124,6 +126,7 @@ export const useEmailStore = defineStore('email', () => {
   async function fetchEmailDetail(emailId: string) {
     loadingDetail.value = true
     detailError.value = null
+    threadEmails.value = []
     try {
       selectedEmail.value = await emailApi.getEmail(emailId)
       // 异步加载线程（不阻塞详情展示）
@@ -159,6 +162,8 @@ export const useEmailStore = defineStore('email', () => {
     await emailApi.deleteEmail(id)
     emails.value = emails.value.filter((e) => e.id !== id)
     selectedEmail.value = null
+    totalEmails.value = Math.max(0, totalEmails.value - 1)
+    useUiStore().closeTab(id)
   }
 
   async function deleteEmailById(emailId: string) {
@@ -167,6 +172,8 @@ export const useEmailStore = defineStore('email', () => {
     if (selectedEmail.value?.id === emailId) {
       selectedEmail.value = null
     }
+    totalEmails.value = Math.max(0, totalEmails.value - 1)
+    useUiStore().closeTab(emailId)
   }
 
   async function toggleStar(emailId: string) {
@@ -197,6 +204,8 @@ export const useEmailStore = defineStore('email', () => {
     if (selectedEmail.value?.id === emailId) {
       selectedEmail.value = null
     }
+    totalEmails.value = Math.max(0, totalEmails.value - 1)
+    useUiStore().closeTab(emailId)
   }
 
   // ── 线程 ──────────────────────────────
@@ -205,14 +214,24 @@ export const useEmailStore = defineStore('email', () => {
   const loadingThread = ref(false)
 
   async function fetchThread(emailId: string) {
+    const requestId = ++threadRequestSeq
     loadingThread.value = true
+    threadEmails.value = []
     try {
       const data = await emailApi.getThread(emailId)
-      threadEmails.value = data.emails
+      const allowApply = !selectedEmail.value || selectedEmail.value.id === emailId
+      if (requestId === threadRequestSeq && allowApply) {
+        threadEmails.value = data.emails
+      }
     } catch {
-      threadEmails.value = []
+      const allowApply = !selectedEmail.value || selectedEmail.value.id === emailId
+      if (requestId === threadRequestSeq && allowApply) {
+        threadEmails.value = []
+      }
     } finally {
-      loadingThread.value = false
+      if (requestId === threadRequestSeq) {
+        loadingThread.value = false
+      }
     }
   }
 
@@ -313,10 +332,15 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchDelete() {
     const ids = [...selectedIds.value]
-    await emailApi.batchEmails({ ids, action: 'delete' })
+    const result = await emailApi.batchEmails({ ids, action: 'delete' })
     emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
     if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
       selectedEmail.value = null
+    }
+    totalEmails.value = Math.max(0, totalEmails.value - result.success)
+    const ui = useUiStore()
+    for (const id of ids) {
+      ui.closeTab(id)
     }
     selectedIds.value = new Set()
   }
@@ -334,10 +358,15 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchArchive() {
     const ids = [...selectedIds.value]
-    await emailApi.batchEmails({ ids, action: 'archive' })
+    const result = await emailApi.batchEmails({ ids, action: 'archive' })
     emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
     if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
       selectedEmail.value = null
+    }
+    totalEmails.value = Math.max(0, totalEmails.value - result.success)
+    const ui = useUiStore()
+    for (const id of ids) {
+      ui.closeTab(id)
     }
     selectedIds.value = new Set()
   }
@@ -366,6 +395,8 @@ export const useEmailStore = defineStore('email', () => {
   function reset() {
     mailboxes.value = []
     currentMailboxId.value = null
+    currentFilter.value = 'all'
+    isStarredView.value = false
     emails.value = []
     totalEmails.value = 0
     selectedEmail.value = null
@@ -376,6 +407,8 @@ export const useEmailStore = defineStore('email', () => {
     selectedIds.value = new Set()
     batchMode.value = false
     threadEmails.value = []
+    loadingThread.value = false
+    threadRequestSeq += 1
   }
 
   function getErrorMessage(error: unknown, fallback: string): string {

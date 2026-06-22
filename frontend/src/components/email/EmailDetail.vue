@@ -5,6 +5,7 @@ import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
 import { getAttachmentUrl, sendEmail } from '@/api/emails'
+import { api } from '@/api/client'
 import { useToast } from '@/composables/useToast'
 import { senderHue } from '@/composables/useSenderColor'
 
@@ -298,10 +299,8 @@ function formatSize(bytes: number | null | undefined): string {
 function downloadAttachment(blobId: string) {
   if (!email.value) return
   const url = getAttachmentUrl(email.value.id, blobId)
-  const token = localStorage.getItem('access_token')
-  // 通过隐藏 iframe + fetch 下载（需携带 token）
-  fetch(url, {
-    headers: { Authorization: `Bearer ${token}` },
+  api.fetchWithAuth(url.replace('/api/v1', ''), {
+    method: 'GET',
   })
     .then((res) => {
       if (!res.ok) throw new Error('Download failed')
@@ -320,7 +319,7 @@ function downloadAttachment(blobId: string) {
       }, 100)
     })
     .catch(() => {
-      // 静默失败，用户可重试
+      toast.error('附件下载失败')
     })
 }
 
@@ -416,12 +415,14 @@ onUnmounted(() => {
         <svg viewBox="0 0 24 24" :fill="isStarred ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
         </svg>
+        <span class="rd-sr-only">{{ isStarred ? 'Starred' : 'Star' }}</span>
       </button>
       <button class="rd-btn rd-btn-icon" title="Delete" @click="emailStore.deleteSelectedEmail()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <polyline points="3 6 5 6 21 6" />
           <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
         </svg>
+        <span class="rd-sr-only">Delete</span>
       </button>
     </header>
 
@@ -631,6 +632,17 @@ onUnmounted(() => {
 .rd-btn svg {
   width: 13px;
   height: 13px;
+}
+.rd-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 .rd-btn-starred {
   color: #f59e0b;

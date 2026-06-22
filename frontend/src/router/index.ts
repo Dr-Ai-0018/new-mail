@@ -2,6 +2,20 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { api } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 
+let restorePromise: Promise<void> | null = null
+
+async function ensureAuthRestored() {
+  if (!api.isAuthenticated) return
+  if (!restorePromise) {
+    const auth = useAuthStore()
+    if (typeof auth.tryRestore !== 'function') return
+    restorePromise = auth.tryRestore().finally(() => {
+      restorePromise = null
+    })
+  }
+  await restorePromise
+}
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
@@ -68,6 +82,7 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
+  await ensureAuthRestored()
   if (to.meta.auth && !api.isAuthenticated) {
     return { name: 'login' }
   }

@@ -100,6 +100,28 @@ class ApiClient {
     return this.request<T>(path)
   }
 
+  async fetchWithAuth(path: string, options: RequestInit = {}): Promise<Response> {
+    const url = `${BASE_URL}${path}`
+    const headers = new Headers(options.headers ?? {})
+    if (this.accessToken) {
+      headers.set('Authorization', `Bearer ${this.accessToken}`)
+    }
+
+    let res = await fetch(url, { ...options, headers })
+    if (res.status === 401 && this.refreshToken) {
+      const refreshed = await this.refreshIfNeeded()
+      if (refreshed && this.accessToken) {
+        headers.set('Authorization', `Bearer ${this.accessToken}`)
+        res = await fetch(url, { ...options, headers })
+      } else {
+        this.clearTokens()
+        window.location.href = '/login'
+        throw new Error('Session expired')
+      }
+    }
+    return res
+  }
+
   post<T>(path: string, body?: unknown) {
     return this.request<T>(path, {
       method: 'POST',

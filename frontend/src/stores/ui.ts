@@ -123,6 +123,19 @@ export const useUiStore = defineStore('ui', () => {
     listDrawerOpen.value = !listDrawerOpen.value
   }
 
+  function reset() {
+    composeOpen.value = false
+    composePrefill.value = null
+    commandPaletteOpen.value = false
+    profileDropdownOpen.value = false
+    shortcutsHelpOpen.value = false
+    listDrawerOpen.value = false
+    openTabs.value = []
+    activeTabId.value = null
+    cardViewOpen.value = false
+    zenMode.value = false
+  }
+
   watch(theme, (val) => {
     localStorage.setItem('kb-theme', val)
     applyTheme()
@@ -163,5 +176,6 @@ export const useUiStore = defineStore('ui', () => {
     toggleZenMode,
     toggleCardView,
     toggleListDrawer,
+    reset,
   }
 })

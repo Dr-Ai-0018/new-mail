@@ -3,6 +3,8 @@ import { ref, computed } from 'vue'
 import type { User } from '@/types'
 import { api } from '@/api/client'
 import * as authApi from '@/api/auth'
+import { useEmailStore } from '@/stores/email'
+import { useUiStore } from '@/stores/ui'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
@@ -50,6 +52,8 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout() {
     await authApi.logout()
     user.value = null
+    useEmailStore().reset()
+    useUiStore().reset()
   }
 
   async function tryRestore() {
@@ -57,6 +61,8 @@ export const useAuthStore = defineStore('auth', () => {
     await fetchUser()
     if (!user.value) {
       api.clearTokens()
+      useEmailStore().reset()
+      useUiStore().reset()
     }
   }
 
