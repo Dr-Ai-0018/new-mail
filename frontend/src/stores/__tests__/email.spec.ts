@@ -451,6 +451,50 @@ describe('email store', () => {
       expect(store.totalEmails).toBe(2)
       expect(store.mailboxes[0]!.unreadEmails).toBe(2)
     })
+
+    it('batchDelete should only update local state for successful ids', async () => {
+      vi.mocked(emailApi.batchEmails).mockResolvedValue({
+        success: 1,
+        failed: 1,
+        errors: ['em-2: forbidden'],
+      })
+
+      const store = useEmailStore()
+      store.mailboxes = mockMailboxes.map((m) => ({ ...m }))
+      store.currentMailboxId = 'mb-1'
+      store.totalEmails = 3
+      store.emails = [...mockEmails]
+      store.selectedIds = new Set(['em-1', 'em-2'])
+
+      await store.batchDelete()
+
+      expect(store.emails.map((email) => email.id)).toEqual(['em-2', 'em-3'])
+      expect(store.totalEmails).toBe(2)
+      expect(store.mailboxes[0]!.unreadEmails).toBe(3)
+    })
+
+    it('batchMarkRead should only mark successful ids locally', async () => {
+      vi.mocked(emailApi.batchEmails).mockResolvedValue({
+        success: 1,
+        failed: 1,
+        errors: ['em-3: forbidden'],
+      })
+
+      const store = useEmailStore()
+      store.mailboxes = mockMailboxes.map((m) => ({ ...m }))
+      store.currentMailboxId = 'mb-1'
+      store.emails = [
+        { ...mockEmails[1]!, keywords: {} },
+        { ...mockEmails[2]!, keywords: {} },
+      ]
+      store.selectedIds = new Set(['em-2', 'em-3'])
+
+      await store.batchMarkRead()
+
+      expect(store.emails[0]!.keywords?.['$seen']).toBe(true)
+      expect(store.emails[1]!.keywords?.['$seen']).toBeUndefined()
+      expect(store.mailboxes[0]!.unreadEmails).toBe(2)
+    })
   })
 
   describe('thread', () => {

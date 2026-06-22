@@ -48,6 +48,18 @@ export const useEmailStore = defineStore('email', () => {
     }
   }
 
+  function extractSuccessfulBatchIds(ids: string[], result: { success: number; failed: number; errors?: string[] }) {
+    if (!result.failed || !result.errors?.length) {
+      return ids
+    }
+    const failedIds = new Set(
+      result.errors
+        .map((item) => item.split(':', 1)[0]?.trim())
+        .filter((item): item is string => !!item),
+    )
+    return ids.filter((id) => !failedIds.has(id))
+  }
+
   function mailboxByRole(role: string): Mailbox | undefined {
     return mailboxes.value.find((m) => m.role === role)
   }
@@ -352,20 +364,22 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchDelete() {
     const ids = [...selectedIds.value]
-    const affectedEmails = emails.value.filter((e) => selectedIds.value.has(e.id))
+    const selectedSet = new Set(ids)
+    const affectedEmails = emails.value.filter((e) => selectedSet.has(e.id))
     const result = await emailApi.batchEmails({ ids, action: 'delete' })
-    emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
-    if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
+    const successfulIds = new Set(extractSuccessfulBatchIds(ids, result))
+    emails.value = emails.value.filter((e) => !successfulIds.has(e.id))
+    if (selectedEmail.value && successfulIds.has(selectedEmail.value.id)) {
       selectedEmail.value = null
     }
     totalEmails.value = Math.max(0, totalEmails.value - result.success)
-    const unreadRemoved = affectedEmails.filter((e) => !e.keywords?.['$seen']).length
+    const unreadRemoved = affectedEmails.filter((e) => successfulIds.has(e.id) && !e.keywords?.['$seen']).length
     const mailbox = currentMailboxEntry()
     if (mailbox && mailbox.unreadEmails != null) {
       mailbox.unreadEmails = Math.max(0, mailbox.unreadEmails - unreadRemoved)
     }
     const ui = useUiStore()
-    for (const id of ids) {
+    for (const id of successfulIds) {
       ui.closeTab(id)
     }
     selectedIds.value = new Set()
@@ -373,9 +387,10 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchStar() {
     const ids = [...selectedIds.value]
-    await emailApi.batchEmails({ ids, action: 'star' })
+    const result = await emailApi.batchEmails({ ids, action: 'star' })
+    const successfulIds = new Set(extractSuccessfulBatchIds(ids, result))
     for (const e of emails.value) {
-      if (selectedIds.value.has(e.id)) {
+      if (successfulIds.has(e.id)) {
         if (!e.keywords) e.keywords = {}
         e.keywords['$flagged'] = true
       }
@@ -384,20 +399,22 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchArchive() {
     const ids = [...selectedIds.value]
-    const affectedEmails = emails.value.filter((e) => selectedIds.value.has(e.id))
+    const selectedSet = new Set(ids)
+    const affectedEmails = emails.value.filter((e) => selectedSet.has(e.id))
     const result = await emailApi.batchEmails({ ids, action: 'archive' })
-    emails.value = emails.value.filter((e) => !selectedIds.value.has(e.id))
-    if (selectedEmail.value && selectedIds.value.has(selectedEmail.value.id)) {
+    const successfulIds = new Set(extractSuccessfulBatchIds(ids, result))
+    emails.value = emails.value.filter((e) => !successfulIds.has(e.id))
+    if (selectedEmail.value && successfulIds.has(selectedEmail.value.id)) {
       selectedEmail.value = null
     }
     totalEmails.value = Math.max(0, totalEmails.value - result.success)
-    const unreadRemoved = affectedEmails.filter((e) => !e.keywords?.['$seen']).length
+    const unreadRemoved = affectedEmails.filter((e) => successfulIds.has(e.id) && !e.keywords?.['$seen']).length
     const mailbox = currentMailboxEntry()
     if (mailbox && mailbox.unreadEmails != null) {
       mailbox.unreadEmails = Math.max(0, mailbox.unreadEmails - unreadRemoved)
     }
     const ui = useUiStore()
-    for (const id of ids) {
+    for (const id of successfulIds) {
       ui.closeTab(id)
     }
     selectedIds.value = new Set()
@@ -405,10 +422,11 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchMarkRead() {
     const ids = [...selectedIds.value]
-    const changedUnread = emails.value.filter((e) => selectedIds.value.has(e.id) && !e.keywords?.['$seen']).length
-    await emailApi.batchEmails({ ids, action: 'read' })
+    const result = await emailApi.batchEmails({ ids, action: 'read' })
+    const successfulIds = new Set(extractSuccessfulBatchIds(ids, result))
+    const changedUnread = emails.value.filter((e) => successfulIds.has(e.id) && !e.keywords?.['$seen']).length
     for (const e of emails.value) {
-      if (selectedIds.value.has(e.id)) {
+      if (successfulIds.has(e.id)) {
         if (!e.keywords) e.keywords = {}
         e.keywords['$seen'] = true
       }
@@ -421,10 +439,11 @@ export const useEmailStore = defineStore('email', () => {
 
   async function batchMarkUnread() {
     const ids = [...selectedIds.value]
-    const changedRead = emails.value.filter((e) => selectedIds.value.has(e.id) && !!e.keywords?.['$seen']).length
-    await emailApi.batchEmails({ ids, action: 'unread' })
+    const result = await emailApi.batchEmails({ ids, action: 'unread' })
+    const successfulIds = new Set(extractSuccessfulBatchIds(ids, result))
+    const changedRead = emails.value.filter((e) => successfulIds.has(e.id) && !!e.keywords?.['$seen']).length
     for (const e of emails.value) {
-      if (selectedIds.value.has(e.id) && e.keywords) {
+      if (successfulIds.has(e.id) && e.keywords) {
         delete e.keywords['$seen']
       }
     }
