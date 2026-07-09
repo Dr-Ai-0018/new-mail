@@ -68,13 +68,18 @@ async def test_admin_update_disable_and_self_protection(admin_authed_client, adm
 
 @pytest.mark.asyncio
 async def test_admin_reset_password_and_config_flow(admin_authed_client, client, user, monkeypatch):
-    async def fake_reset_app_password(username: str) -> str:
-        return "new-app-password"
+    calls: list[tuple[str, str]] = []
 
-    monkeypatch.setattr("app.routers.admin.stalwart_admin.reset_app_password", fake_reset_app_password)
+    async def fake_set_app_password(username: str, mailbox_password: str) -> None:
+        calls.append((username, mailbox_password))
+
+    monkeypatch.setattr("app.routers.admin.stalwart_admin.set_app_password", fake_set_app_password)
     reset = await admin_authed_client.post(f"/api/v1/admin/users/{user.id}/reset-password")
     assert reset.status_code == 200
     temp_password = reset.json()["temporaryPassword"]
+    assert calls
+    assert calls[0][0] == "testuser"
+    assert calls[0][1]
 
     relogin = await client.post("/api/v1/auth/login", json={
         "username": user.username,
@@ -154,8 +159,6 @@ async def test_rate_limit_multiplier_falls_back_to_database_when_caches_miss(
     session_factory,
     monkeypatch,
 ):
-    monkeypatch.setattr(system_config_service, "async_session", session_factory)
-
     updated = await client.patch(
         "/api/v1/admin/config",
         json={"rateLimitMultiplier": 2.5},

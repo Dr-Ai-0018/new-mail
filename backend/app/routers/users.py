@@ -2,7 +2,9 @@
 
 import secrets
 
+from pydantic import ValidationError
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -54,8 +56,23 @@ async def update_settings(
     db: AsyncSession = Depends(get_db),
     _: None = rate_limit("users-settings-patch", 60, 60, scope="user"),
 ):
-    updates = req.model_dump(by_alias=True, exclude_none=True)
-    user.settings = _merge_user_settings(user.settings, updates)
+    updates = req.model_dump(by_alias=True, exclude_unset=True)
+    try:
+        user.settings = _merge_user_settings(user.settings, updates)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=jsonable_encoder(exc.errors())) from exc
+    await db.commit()
+    await db.refresh(user)
+    return {"settings": user.settings}
+
+
+@router.post("/settings/reset", response_model=UserSettingsResponse)
+async def reset_settings(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("users-settings-reset", 5, 300, scope="user"),
+):
+    user.settings = _default_settings()
     await db.commit()
     await db.refresh(user)
     return {"settings": user.settings}

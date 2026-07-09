@@ -271,6 +271,11 @@ async def fake_redis(monkeypatch: pytest.MonkeyPatch):
     redis_module.redis_client = None
 
 
+@pytest.fixture(autouse=True)
+def override_global_session_factory(session_factory, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("app.database.async_session", session_factory)
+
+
 @pytest.fixture
 def fake_jmap_client() -> FakeJMAPClient:
     return FakeJMAPClient()

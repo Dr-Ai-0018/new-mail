@@ -19,8 +19,12 @@ class Base(DeclarativeBase):
     pass
 
 
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    return async_session
+
+
 async def get_db():
-    async with async_session() as session:
+    async with get_session_factory()() as session:
         try:
             yield session
         finally:

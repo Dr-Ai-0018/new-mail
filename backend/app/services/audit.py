@@ -6,7 +6,7 @@ import logging
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import async_session
+from app import database
 from app.models.audit_log import AuditLog
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ async def safe_log_audit(
 ) -> bool:
     try:
         if commit:
-            async with async_session() as audit_db:
+            async with database.get_session_factory()() as audit_db:
                 await log_audit(
                     db=audit_db,
                     action=action,

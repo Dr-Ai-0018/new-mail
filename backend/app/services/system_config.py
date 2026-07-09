@@ -8,7 +8,7 @@ import time
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import async_session
+from app import database
 from app.models.system_config import SystemConfig
 from app.redis import get_redis
 
@@ -76,7 +76,7 @@ async def get_rate_limit_multiplier() -> float:
 
     if not found_in_redis:
         try:
-            async with async_session() as session:
+            async with database.get_session_factory()() as session:
                 config_map = await get_system_config_map(session)
         except Exception:
             logger.exception("Failed to load rate limit multiplier from database")
