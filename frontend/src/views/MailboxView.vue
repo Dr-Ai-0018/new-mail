@@ -70,7 +70,34 @@ watch(() => emailStore.selectedEmail, (email) => {
 
 // 当前发件人的色彩（用于环境光背景）
 const currentSenderEmail = computed(() => emailStore.selectedEmail?.from?.[0]?.email || '')
-const ambientHue = computed(() => currentSenderEmail.value ? senderHue(currentSenderEmail.value) : 250)
+
+// ── 每个 folder 的主题 ──
+// hue 驱动环境光；accent 用于气泡边框光晕、未读脉冲；effect 切换浮动动画变体
+type FolderEffect = 'float' | 'drift' | 'shimmer' | 'static' | 'dim' | 'dashed'
+interface FolderTheme { hue: number; sat: number; light: number; effect: FolderEffect }
+const FOLDER_THEMES: Record<string, FolderTheme> = {
+  inbox:   { hue: 265, sat: 55, light: 60, effect: 'float' },
+  sent:    { hue: 195, sat: 60, light: 50, effect: 'drift' },
+  starred: { hue: 42,  sat: 90, light: 55, effect: 'shimmer' },
+  drafts:  { hue: 220, sat: 12, light: 55, effect: 'dashed' },
+  archive: { hue: 210, sat: 28, light: 55, effect: 'static' },
+  trash:   { hue: 5,   sat: 30, light: 55, effect: 'dim' },
+  junk:    { hue: 20,  sat: 30, light: 55, effect: 'dim' },
+}
+const folderTheme = computed<FolderTheme & { key: string }>(() => {
+  const key = emailStore.isStarredView ? 'starred' : currentFolder.value
+  return { key, ...(FOLDER_THEMES[key] ?? FOLDER_THEMES['inbox']!) }
+})
+const folderAccent = computed(() =>
+  `hsl(${folderTheme.value.hue}, ${folderTheme.value.sat}%, ${folderTheme.value.light}%)`
+)
+const folderGlow = computed(() =>
+  `hsla(${folderTheme.value.hue}, ${folderTheme.value.sat}%, ${folderTheme.value.light}%, 0.22)`
+)
+
+const ambientHue = computed(() =>
+  currentSenderEmail.value ? senderHue(currentSenderEmail.value) : folderTheme.value.hue
+)
 
 // 切换标签页时加载对应邮件；所有标签关闭时回到气泡
 watch(() => ui.activeTabId, (tabId) => {
@@ -415,7 +442,15 @@ function onCardSelect(tabId: string) {
       </div>
 
       <!-- 空态：气泡 -->
-      <div v-if="!emailStore.selectedEmail && !morphing" class="bubble-stage" :style="{ '--mx': mx, '--my': my }">
+      <div v-if="!emailStore.selectedEmail && !morphing" class="bubble-stage"
+        :data-folder="folderTheme.key"
+        :style="{
+          '--mx': mx,
+          '--my': my,
+          '--folder-hue': folderTheme.hue,
+          '--folder-accent': folderAccent,
+          '--folder-glow': folderGlow,
+        }">
         <div v-if="bubbleEmails.length === 0" class="empty-hint">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
             <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
@@ -998,6 +1033,62 @@ function onCardSelect(tabId: string) {
 @keyframes unreadPulse {
   0%, 100% { box-shadow: 0 0 0 0 currentColor; transform: scale(1); }
   50% { box-shadow: 0 0 0 4px transparent; transform: scale(1.15); }
+}
+
+/* ══════════════════════════ FOLDER THEMES ══════════════════════════ */
+/* 基调：所有 folder 在 hover 时都用自己的 accent 描边 + 光晕 */
+.bubble-stage .email-bubble:hover {
+  border-color: var(--folder-accent, var(--c-border2));
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.07), 0 0 22px var(--folder-glow, transparent);
+}
+
+/* ── Sent：青蓝，气泡向右上"漂出去"的语义 ── */
+.bubble-stage[data-folder="sent"] .email-bubble {
+  animation-name: bubbleDrift;
+}
+@keyframes bubbleDrift {
+  0%, 100% { transform: translate(0, 0); }
+  50%      { transform: translate(6px, -10px); }
+}
+
+/* ── Starred：金色描边 + 呼吸光晕 ── */
+.bubble-stage[data-folder="starred"] .email-bubble {
+  border-color: hsla(42, 85%, 60%, 0.4);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04), 0 0 20px hsla(42, 90%, 60%, 0.18);
+  animation-name: bubbleShimmer;
+}
+.bubble-stage[data-folder="starred"] .email-bubble:hover {
+  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.08), 0 0 32px hsla(42, 90%, 60%, 0.35);
+}
+@keyframes bubbleShimmer {
+  0%, 100% { transform: translateY(0);    box-shadow: 0 2px 12px rgba(0,0,0,0.04), 0 0 20px hsla(42, 90%, 60%, 0.18); }
+  50%      { transform: translateY(-10px); box-shadow: 0 4px 18px rgba(0,0,0,0.05), 0 0 28px hsla(42, 90%, 60%, 0.32); }
+}
+
+/* ── Drafts：虚线边、稍微降饱和，"未定稿"感 ── */
+.bubble-stage[data-folder="drafts"] .email-bubble {
+  border-style: dashed;
+  border-color: hsla(220, 12%, 55%, 0.55);
+  opacity: 0.9;
+}
+
+/* ── Archive：静止，冷蓝调 ── */
+.bubble-stage[data-folder="archive"] .email-bubble {
+  animation: none;
+  transform: none;
+  opacity: 0.92;
+}
+
+/* ── Trash / Junk：低饱和 + 小幅浮动 ── */
+.bubble-stage[data-folder="trash"] .email-bubble,
+.bubble-stage[data-folder="junk"] .email-bubble {
+  opacity: 0.62;
+  filter: saturate(0.65);
+  animation-name: bubbleFloatDim;
+}
+@keyframes bubbleFloatDim {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-4px); }
 }
 
 /* ══════════════════════════ QUICK PEEK ══════════════════════════ */
