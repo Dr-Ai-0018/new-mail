@@ -7,7 +7,33 @@ export interface UserSettings {
   emailsPerPage: number
   textSignature: string
   htmlSignature: string
-  signatureEnabled?: boolean
+  signatureEnabled: boolean
+
+  theme: 'light' | 'dark' | 'system'
+  navMode: 'dock' | 'sidebar'
+  density: 'compact' | 'comfortable'
+  accentColor: string | null
+  reduceMotion: boolean
+
+  dateFormat: 'auto' | 'iso' | 'us' | 'eu'
+  firstDayOfWeek: 0 | 1
+
+  threadingEnabled: boolean
+  markReadDelayMs: number
+  sendDelaySeconds: number
+  shortcutsEnabled: boolean
+
+  signatureOnReply: boolean
+  defaultComposeFormat: 'html' | 'plain'
+  quoteStyle: 'prefix' | 'collapsed' | 'none'
+
+  desktopNotifyEnabled: boolean
+  notifySoundEnabled: boolean
+  quietHoursStart: string | null
+  quietHoursEnd: string | null
+
+  remoteImages: 'always' | 'never' | 'prompt'
+  sessionTimeoutMinutes: number
 }
 
 export async function getSettings(): Promise<UserSettings> {
@@ -17,6 +43,11 @@ export async function getSettings(): Promise<UserSettings> {
 
 export async function updateSettings(settings: Partial<UserSettings>): Promise<UserSettings> {
   const data = await api.patch<{ settings: UserSettings }>('/users/settings', settings)
+  return data.settings
+}
+
+export async function resetSettings(): Promise<UserSettings> {
+  const data = await api.post<{ settings: UserSettings }>('/users/settings/reset', {})
   return data.settings
 }
 

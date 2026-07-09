@@ -39,9 +39,20 @@ const router = createRouter({
     },
     {
       path: '/settings',
-      name: 'settings',
       component: () => import('@/views/SettingsView.vue'),
       meta: { auth: true },
+      redirect: '/settings/account',
+      children: [
+        { path: 'account',       name: 'settings-account',       component: () => import('@/views/settings/AccountPanel.vue') },
+        { path: 'appearance',    name: 'settings-appearance',    component: () => import('@/views/settings/AppearancePanel.vue') },
+        { path: 'mailbox',       name: 'settings-mailbox',       component: () => import('@/views/settings/MailboxPanel.vue') },
+        { path: 'composition',   name: 'settings-composition',   component: () => import('@/views/settings/CompositionPanel.vue') },
+        { path: 'notifications', name: 'settings-notifications', component: () => import('@/views/settings/NotificationsPanel.vue') },
+        { path: 'filters',       name: 'settings-filters',       component: () => import('@/views/settings/FiltersPanel.vue') },
+        { path: 'language',      name: 'settings-language',      component: () => import('@/views/settings/LanguagePanel.vue') },
+        { path: 'privacy',       name: 'settings-privacy',       component: () => import('@/views/settings/PrivacyPanel.vue') },
+        { path: 'sessions',      name: 'settings-sessions',      component: () => import('@/views/settings/SessionsPanel.vue') },
+      ],
     },
     {
       path: '/admin',

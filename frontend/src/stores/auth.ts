@@ -5,6 +5,7 @@ import { api } from '@/api/client'
 import * as authApi from '@/api/auth'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
+import { useSettings } from '@/composables/useSettings'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
@@ -13,6 +14,7 @@ export const useAuthStore = defineStore('auth', () => {
   function resetSessionState() {
     useEmailStore().reset()
     useUiStore().reset()
+    useSettings().reset()
   }
 
   const isLoggedIn = computed(() => !!user.value)
@@ -32,6 +34,7 @@ export const useAuthStore = defineStore('auth', () => {
       await authApi.login({ username, password })
       resetSessionState()
       await fetchUser()
+      if (user.value) await useSettings().ensureLoaded()
     } finally {
       loading.value = false
     }
@@ -43,6 +46,7 @@ export const useAuthStore = defineStore('auth', () => {
       await authApi.register({ username, password, display_name: displayName })
       resetSessionState()
       await fetchUser()
+      if (user.value) await useSettings().ensureLoaded()
     } finally {
       loading.value = false
     }
@@ -68,7 +72,9 @@ export const useAuthStore = defineStore('auth', () => {
     if (!user.value) {
       api.clearTokens()
       resetSessionState()
+      return
     }
+    await useSettings().ensureLoaded()
   }
 
   return {

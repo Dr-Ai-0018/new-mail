@@ -141,15 +141,37 @@ body {
 }
 
 /* ======================== SCROLLBAR ======================== */
+/* WebKit / Blink */
 ::-webkit-scrollbar {
-  width: 3px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: padding-box;
+  transition: background 0.2s;
+}
+:hover::-webkit-scrollbar-thumb {
   background: var(--c-border2);
-  border-radius: 2px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--c-t4);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-border2) transparent;
 }
 
 /* ======================== ANIMATIONS ======================== */

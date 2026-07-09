@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
+import { useAppearancePrefs } from '@/composables/useAppearancePrefs'
 
+const { t } = useI18n()
 const ui = useUiStore()
 const auth = useAuthStore()
 const router = useRouter()
+const { toggleTheme, toggleNavMode } = useAppearancePrefs()
 const profileRef = ref<HTMLElement | null>(null)
 const loggingOut = ref(false)
 
@@ -38,13 +42,13 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
 
 <template>
   <div class="top-ctrl">
-    <button class="tc-btn" title="Switch nav (⌘N)" @click="ui.toggleNavMode()">
+    <button class="tc-btn" :title="t('profile.switchNav')" @click="toggleNavMode()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" />
         <rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" />
       </svg>
     </button>
-    <button class="tc-btn" title="Toggle theme" @click="ui.toggleTheme()">
+    <button class="tc-btn" :title="t('profile.toggleTheme')" @click="toggleTheme()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
       </svg>
@@ -59,31 +63,31 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
             <div class="profile-name">{{ auth.displayName }}</div>
             <div class="profile-email">{{ auth.userEmail }}</div>
           </div>
-          <div class="profile-item" @click="ui.profileDropdownOpen = false; router.push('/settings')">
+          <div class="profile-item" @click="ui.profileDropdownOpen = false; router.push('/settings/account')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
             </svg>
-            Account
+            {{ t('profile.account') }}
           </div>
           <div class="profile-item" @click="ui.profileDropdownOpen = false; router.push('/settings')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33" />
             </svg>
-            Settings
+            {{ t('profile.settings') }}
           </div>
           <div v-if="auth.user?.is_admin" class="profile-item" @click="ui.profileDropdownOpen = false; router.push('/admin')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
             </svg>
-            Admin Panel
+            {{ t('profile.admin') }}
           </div>
           <div class="profile-item danger" @click="handleLogout">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
               <polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" />
             </svg>
-            {{ loggingOut ? 'Logging out…' : 'Log out' }}
+            {{ loggingOut ? t('profile.signingOut') : t('profile.signOut') }}
           </div>
         </div>
       </Transition>

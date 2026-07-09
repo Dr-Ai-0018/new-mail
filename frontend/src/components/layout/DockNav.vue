@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, type Component } from 'vue'
+import { computed, ref, type Component } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
 import {
@@ -15,6 +16,7 @@ import {
   AddOutline,
 } from '@vicons/ionicons5'
 
+const { t } = useI18n()
 const router = useRouter()
 const emailStore = useEmailStore()
 const ui = useUiStore()
@@ -29,18 +31,18 @@ interface NavItemDef {
   disabled?: boolean
 }
 
-const navItems: NavItemDef[] = [
-  { key: 'inbox', icon: MailOutline, label: 'Inbox', role: 'inbox' },
-  { key: 'starred', icon: StarOutline, label: 'Starred' },
-  { key: 'sent', icon: SendOutline, label: 'Sent', role: 'sent' },
-  { key: 'drafts', icon: CreateOutline, label: 'Drafts', role: 'drafts' },
-  { key: 'archive', icon: ArchiveOutline, label: 'Archive', role: 'archive' },
-]
+const navItems = computed<NavItemDef[]>(() => [
+  { key: 'inbox',   icon: MailOutline,    label: t('nav.inbox'),   role: 'inbox' },
+  { key: 'starred', icon: StarOutline,    label: t('nav.starred') },
+  { key: 'sent',    icon: SendOutline,    label: t('nav.sent'),    role: 'sent' },
+  { key: 'drafts',  icon: CreateOutline,  label: t('nav.drafts'),  role: 'drafts' },
+  { key: 'archive', icon: ArchiveOutline, label: t('nav.archive'), role: 'archive' },
+])
 
-const extraItems: NavItemDef[] = [
-  { key: 'contacts', icon: PeopleOutline, label: 'Contacts · Coming soon', disabled: true },
-  { key: 'calendar', icon: CalendarOutline, label: 'Calendar · Coming soon', disabled: true },
-]
+const extraItems = computed<NavItemDef[]>(() => [
+  { key: 'contacts', icon: PeopleOutline,   label: t('nav.contactsComingSoon'), disabled: true },
+  { key: 'calendar', icon: CalendarOutline, label: t('nav.calendarComingSoon'), disabled: true },
+])
 
 function handleNav(item: { key: string; role?: string; disabled?: boolean }) {
   if (item.disabled) return
@@ -150,7 +152,7 @@ function handleMouseLeave() {
       <div class="dk-sep" />
 
       <div class="dk" :class="{ active: isActive({ role: 'trash' }) }" @click="handleNav({ key: 'trash', role: 'trash' })">
-        <div class="dk-tip">Trash</div>
+        <div class="dk-tip">{{ t('nav.trash') }}</div>
         <div class="dk-i">
           <TrashOutline class="dk-icon" />
         </div>
@@ -159,7 +161,7 @@ function handleMouseLeave() {
       <div class="dk-sep" />
 
       <div class="dk dk-compose" @click="ui.toggleCompose()">
-        <div class="dk-tip">Compose</div>
+        <div class="dk-tip">{{ t('nav.compose') }}</div>
         <div class="dk-i">
           <AddOutline class="dk-icon" />
         </div>

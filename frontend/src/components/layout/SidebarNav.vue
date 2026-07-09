@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
+import { computed, type Component } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
 import {
@@ -16,6 +17,7 @@ import {
   AddOutline,
 } from '@vicons/ionicons5'
 
+const { t } = useI18n()
 const router = useRouter()
 const emailStore = useEmailStore()
 const ui = useUiStore()
@@ -29,23 +31,23 @@ interface NavItemDef {
   route?: string
 }
 
-const navItems: NavItemDef[] = [
-  { key: 'inbox', icon: MailOutline, label: 'Inbox', role: 'inbox' },
-  { key: 'starred', icon: StarOutline, label: 'Starred' },
-  { key: 'sent', icon: SendOutline, label: 'Sent', role: 'sent' },
-  { key: 'drafts', icon: CreateOutline, label: 'Drafts', role: 'drafts' },
-  { key: 'archive', icon: ArchiveOutline, label: 'Archive', role: 'archive' },
-]
+const navItems = computed<NavItemDef[]>(() => [
+  { key: 'inbox',   icon: MailOutline,    label: t('nav.inbox'),   role: 'inbox' },
+  { key: 'starred', icon: StarOutline,    label: t('nav.starred') },
+  { key: 'sent',    icon: SendOutline,    label: t('nav.sent'),    role: 'sent' },
+  { key: 'drafts',  icon: CreateOutline,  label: t('nav.drafts'),  role: 'drafts' },
+  { key: 'archive', icon: ArchiveOutline, label: t('nav.archive'), role: 'archive' },
+])
 
-const extraItems: NavItemDef[] = [
-  { key: 'contacts', icon: PeopleOutline, label: 'Contacts · Coming soon', disabled: true },
-  { key: 'calendar', icon: CalendarOutline, label: 'Calendar · Coming soon', disabled: true },
-]
+const extraItems = computed<NavItemDef[]>(() => [
+  { key: 'contacts', icon: PeopleOutline,   label: t('nav.contactsComingSoon'), disabled: true },
+  { key: 'calendar', icon: CalendarOutline, label: t('nav.calendarComingSoon'), disabled: true },
+])
 
-const bottomItems: NavItemDef[] = [
-  { key: 'trash', icon: TrashOutline, label: 'Trash', role: 'trash' },
-  { key: 'settings', icon: SettingsOutline, label: 'Settings', route: '/settings' },
-]
+const bottomItems = computed<NavItemDef[]>(() => [
+  { key: 'trash',    icon: TrashOutline,    label: t('nav.trash'),         role: 'trash' },
+  { key: 'settings', icon: SettingsOutline, label: t('profile.settings'), route: '/settings' },
+])
 
 function handleNav(item: { key: string; role?: string; disabled?: boolean; route?: string }) {
   if (item.disabled) return
@@ -93,7 +95,7 @@ function getBadge(item: { role?: string }) {
     </div>
 
     <div class="sb-compose" @click="ui.toggleCompose()">
-      <span class="sb-tip">Compose</span>
+      <span class="sb-tip">{{ t('nav.compose') }}</span>
       <AddOutline class="sb-icon" />
     </div>
 

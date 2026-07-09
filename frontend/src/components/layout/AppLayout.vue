@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import SidebarNav from './SidebarNav.vue'
 import DockNav from './DockNav.vue'
@@ -9,10 +9,12 @@ import CommandPalette from './CommandPalette.vue'
 import ShortcutsHelp from './ShortcutsHelp.vue'
 import { useUiStore } from '@/stores/ui'
 import { useEmailStore } from '@/stores/email'
+import { useAppearancePrefs } from '@/composables/useAppearancePrefs'
 
 const ui = useUiStore()
 const emailStore = useEmailStore()
 const router = useRouter()
+const { toggleNavMode } = useAppearancePrefs()
 
 /** 判断当前焦点是否在可编辑区域（输入框/文本域/contenteditable） */
 function isEditing(e: KeyboardEvent): boolean {
@@ -37,6 +39,8 @@ function inMailView(): boolean {
   return router.currentRoute.value.path.startsWith('/mail')
 }
 
+const showMailChrome = computed(() => router.currentRoute.value.path.startsWith('/mail'))
+
 function handleKeydown(e: KeyboardEvent) {
   const meta = e.metaKey || e.ctrlKey
 
@@ -48,7 +52,7 @@ function handleKeydown(e: KeyboardEvent) {
   }
   if (meta && e.key === 'n') {
     e.preventDefault()
-    ui.toggleNavMode()
+    toggleNavMode()
     return
   }
   if (e.key === 'Escape') {
@@ -217,11 +221,11 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 
 <template>
   <div class="app-layout" :class="{ 'list-open': ui.listDrawerOpen }">
-    <SidebarNav />
+    <SidebarNav v-if="showMailChrome" />
     <div class="app-main">
       <slot />
     </div>
-    <DockNav />
+    <DockNav v-if="showMailChrome" />
     <TopBar />
     <ComposeModal />
     <CommandPalette />

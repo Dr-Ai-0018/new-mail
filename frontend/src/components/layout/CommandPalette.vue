@@ -5,10 +5,12 @@ import { useUiStore } from '@/stores/ui'
 import { useEmailStore } from '@/stores/email'
 import * as emailApi from '@/api/emails'
 import type { EmailSummary } from '@/types'
+import { useAppearancePrefs } from '@/composables/useAppearancePrefs'
 
 const ui = useUiStore()
 const emailStore = useEmailStore()
 const router = useRouter()
+const { toggleTheme, toggleNavMode } = useAppearancePrefs()
 
 const inputRef = ref<HTMLInputElement | null>(null)
 const query = ref('')
@@ -35,8 +37,8 @@ const staticItems = computed<CmdItem[]>(() => {
     { id: 'nav-drafts', icon: 'edit', label: 'Go to Drafts', group: 'Navigation', action: () => navigateTo('drafts') },
     { id: 'nav-trash', icon: 'trash', label: 'Go to Trash', group: 'Navigation', action: () => navigateTo('trash') },
     { id: 'act-compose', icon: 'plus', label: 'Compose new email', shortcut: 'C', group: 'Actions', action: () => { close(); ui.toggleCompose() } },
-    { id: 'act-theme', icon: 'moon', label: 'Toggle theme', shortcut: '⌘D', group: 'Actions', action: () => { ui.toggleTheme(); close() } },
-    { id: 'act-nav', icon: 'grid', label: 'Switch nav mode', shortcut: '⌘N', group: 'Actions', action: () => { ui.toggleNavMode(); close() } },
+    { id: 'act-theme', icon: 'moon', label: 'Toggle theme', shortcut: '⌘D', group: 'Actions', action: () => { void toggleTheme(); close() } },
+    { id: 'act-nav', icon: 'grid', label: 'Switch nav mode', shortcut: '⌘N', group: 'Actions', action: () => { void toggleNavMode(); close() } },
   )
   return items
 })

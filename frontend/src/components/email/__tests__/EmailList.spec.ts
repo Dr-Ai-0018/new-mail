@@ -57,11 +57,13 @@ describe('EmailList', () => {
   })
 
   describe('loading state', () => {
-    it('should show skeletons when loading', () => {
+    it('should show loading overlay when loading', () => {
       const store = useEmailStore()
       store.loadingEmails = true
       const wrapper = mountList()
-      expect(wrapper.findAll('.skeleton')).toHaveLength(5)
+      expect(wrapper.find('.list-loading-overlay').exists()).toBe(true)
+      expect(wrapper.find('.list-spinner').exists()).toBe(true)
+      expect(wrapper.find('.list-empty').exists()).toBe(false)
     })
   })
 
