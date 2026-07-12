@@ -107,8 +107,8 @@ async def get_current_user(
     return user
 
 
-async def get_jmap_client(user: User = Depends(get_current_user)) -> JMAPClient:
-    """为当前用户创建 JMAP 客户端"""
+def build_jmap_client(user: User) -> JMAPClient:
+    """使用持久化的用户凭据创建 JMAP 客户端。"""
     try:
         app_password = _get_cached_password(user.id, user.encrypted_app_password)
     except Exception:
@@ -126,6 +126,11 @@ async def get_jmap_client(user: User = Depends(get_current_user)) -> JMAPClient:
         app_password=app_password,
         http_client=get_http_client(),
     )
+
+
+async def get_jmap_client(user: User = Depends(get_current_user)) -> JMAPClient:
+    """为当前用户创建 JMAP 客户端"""
+    return build_jmap_client(user)
 
 
 async def require_admin(user: User = Depends(get_current_user)) -> User:

@@ -1,5 +1,6 @@
 """FastAPI 入口"""
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -13,6 +14,7 @@ from app.middleware.security_headers import register_security_headers_middleware
 from app.redis import close_redis, init_redis
 from app.routers import admin, auth, emails, users
 from app.schema_guard import ensure_database_schema
+from app.services.delayed_send import delayed_send_worker
 
 
 @asynccontextmanager
@@ -20,7 +22,11 @@ async def lifespan(app: FastAPI):
     await ensure_database_schema()
     await init_redis()
     await init_http_client()
+    stop_delayed_send = asyncio.Event()
+    delayed_send_task = asyncio.create_task(delayed_send_worker(stop_delayed_send))
     yield
+    stop_delayed_send.set()
+    await delayed_send_task
     await close_http_client()
     await close_redis()
     await engine.dispose()

@@ -36,6 +36,13 @@ async def test_register_login_mailbox_send_and_refresh_flow(client, monkeypatch,
     email_list = await client.get("/api/v1/emails/list", headers=headers, params={"mailbox_id": "mb-inbox"})
     assert email_list.status_code == 200
 
+    direct_send = await client.patch(
+        "/api/v1/users/settings",
+        headers=headers,
+        json={"sendDelaySeconds": 0},
+    )
+    assert direct_send.status_code == 200
+
     send = await client.post("/api/v1/emails/send", headers=headers, json={
         "to": [{"email": "friend@example.com", "name": "Friend"}],
         "subject": "Test Mail",

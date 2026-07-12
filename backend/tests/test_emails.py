@@ -1,7 +1,94 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
+from sqlalchemy import select
+
 from app.config import Settings
+from app.models.user import User
+from app.services.delayed_send import flush_due_messages
+
+
+async def _set_send_delay(session_factory, user_id: int, seconds: int) -> None:
+    async with session_factory() as session:
+        result = await session.execute(select(User).where(User.id == user_id))
+        user = result.scalar_one()
+        user.settings = {**(user.settings or {}), "sendDelaySeconds": seconds}
+        await session.commit()
+
+
+def _send_payload(subject: str = "Undo me") -> dict:
+    return {
+        "to": [{"email": "recipient@example.com", "name": "Recipient"}],
+        "cc": [],
+        "bcc": [],
+        "subject": subject,
+        "text_body": "Original body",
+        "html_body": "<p>Original body</p>",
+        "attachments": [],
+    }
+
+
+@pytest.mark.asyncio
+async def test_send_delay_zero_preserves_direct_send(
+    authed_client, fake_jmap_client, session_factory, user
+):
+    await _set_send_delay(session_factory, user.id, 0)
+
+    response = await authed_client.post("/api/v1/emails/send", json=_send_payload("Send now"))
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "sent", "email_id": "sent-1"}
+    assert len(fake_jmap_client.sent_payloads) == 1
+
+
+@pytest.mark.asyncio
+async def test_delayed_send_is_persisted_and_can_be_cancelled(
+    authed_client, fake_jmap_client, session_factory, user
+):
+    await _set_send_delay(session_factory, user.id, 10)
+
+    queued = await authed_client.post("/api/v1/emails/send", json=_send_payload())
+
+    assert queued.status_code == 200
+    queued_body = queued.json()
+    assert queued_body["status"] == "queued"
+    assert queued_body["outboxId"]
+    assert queued_body["sendAt"].endswith("Z")
+    assert fake_jmap_client.sent_payloads == []
+
+    cancelled = await authed_client.post(
+        f"/api/v1/emails/outbox/{queued_body['outboxId']}/cancel"
+    )
+    assert cancelled.status_code == 200
+    cancelled_body = cancelled.json()
+    assert cancelled_body["status"] == "cancelled"
+    assert cancelled_body["message"]["subject"] == "Undo me"
+    assert cancelled_body["message"]["text_body"] == "Original body"
+    assert fake_jmap_client.sent_payloads == []
+
+
+@pytest.mark.asyncio
+async def test_worker_recovers_persisted_due_email_and_late_cancel_returns_409(
+    authed_client, fake_jmap_client, session_factory, user
+):
+    await _set_send_delay(session_factory, user.id, 10)
+    queued = await authed_client.post("/api/v1/emails/send", json=_send_payload("Recovered"))
+    outbox_id = queued.json()["outboxId"]
+
+    sent = await flush_due_messages(
+        now=datetime.now(timezone.utc) + timedelta(seconds=11),
+        jmap_factory=lambda _: fake_jmap_client,
+    )
+
+    assert sent == 1
+    assert len(fake_jmap_client.sent_payloads) == 1
+    assert fake_jmap_client.sent_payloads[0]["subject"] == "Recovered"
+
+    too_late = await authed_client.post(f"/api/v1/emails/outbox/{outbox_id}/cancel")
+    assert too_late.status_code == 409
+    assert too_late.json()["message"] == "already_sent"
 
 
 @pytest.mark.asyncio

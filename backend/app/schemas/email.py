@@ -151,6 +151,14 @@ class SendEmailRequest(EmailSchemaBase):
 class SendEmailResponse(EmailSchemaBase):
     status: str
     email_id: str | None = None
+    outbox_id: str | None = Field(default=None, alias="outboxId")
+    send_at: str | None = Field(default=None, alias="sendAt")
+
+
+class CancelOutboxResponse(EmailSchemaBase):
+    status: Literal["cancelled"]
+    outbox_id: str = Field(alias="outboxId")
+    message: SendEmailRequest
 
 
 class SaveDraftRequest(EmailSchemaBase):
