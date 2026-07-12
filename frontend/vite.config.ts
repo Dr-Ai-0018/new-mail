@@ -18,7 +18,8 @@ export default defineConfig({
   server: {
     port: 5400,
     proxy: {
-      '/api/v1': {
+      // /api/v1 (web) 与 /api/dev/v1 (developer API) 都由后端提供
+      '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
       },

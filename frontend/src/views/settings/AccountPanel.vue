@@ -152,6 +152,18 @@ async function confirmDeleteAccount() {
       </div>
     </section>
 
+    <section class="s-card">
+      <div class="s-card-head">
+        <h2 class="s-card-title">{{ t('settings.account.developer') }}</h2>
+      </div>
+      <p class="s-panel-desc">{{ t('settings.account.developerDescription') }}</p>
+      <div class="s-actions">
+        <button class="s-btn" @click="router.push('/dev/apply')">
+          {{ t('settings.account.developerCta') }}
+        </button>
+      </div>
+    </section>
+
     <section class="s-card s-card-danger">
       <div class="s-card-head">
         <h2 class="s-card-title s-title-danger">{{ t('settings.account.dangerZone') }}</h2>
