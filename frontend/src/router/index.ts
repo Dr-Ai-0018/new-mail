@@ -55,6 +55,24 @@ const router = createRouter({
       ],
     },
     {
+      path: '/dev/apply',
+      name: 'dev-apply',
+      component: () => import('@/views/dev/DevApplyView.vue'),
+      meta: { auth: true },
+    },
+    {
+      path: '/dev',
+      meta: { auth: true },
+      component: () => import('@/views/dev/DevShell.vue'),
+      children: [
+        { path: '',          name: 'dev-overview',  component: () => import('@/views/dev/DevOverviewView.vue') },
+        { path: 'mailboxes', name: 'dev-mailboxes', component: () => import('@/views/dev/DevMailboxesView.vue') },
+        { path: 'tokens',    name: 'dev-tokens',    component: () => import('@/views/dev/DevTokensView.vue') },
+        { path: 'logs',      name: 'dev-logs',      component: () => import('@/views/dev/DevLogsView.vue') },
+        { path: 'docs',      name: 'dev-docs',      component: () => import('@/views/dev/DevDocsView.vue') },
+      ],
+    },
+    {
       path: '/admin',
       meta: { auth: true, admin: true },
       component: () => import('@/views/admin/AdminShell.vue'),

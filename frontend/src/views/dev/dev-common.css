@@ -1,0 +1,195 @@
+/* 开发者控制台共用样式(由 DevShell.vue 全局引入,dev-/f- 前缀防冲突) */
+
+.dev-page {
+  max-width: 860px;
+}
+
+.dev-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.dev-head h2 {
+  font-size: 17px;
+  font-weight: 640;
+  color: var(--c-t0);
+  letter-spacing: -0.2px;
+}
+.dev-head p {
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--c-t3);
+}
+.dev-head code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  background: var(--c-bg3);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.dev-card {
+  background: var(--c-bg2);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+}
+
+.dev-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--c-border);
+  border-radius: 7px;
+  background: var(--c-bg2);
+  color: var(--c-t1);
+  font-size: 12px;
+  font-weight: 520;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: all 0.1s;
+  flex-shrink: 0;
+}
+.dev-btn:hover { border-color: var(--c-border2); color: var(--c-t0); }
+.dev-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.dev-btn.primary {
+  border: none;
+  background: var(--c-gradient2, var(--c-primary));
+  color: #fff;
+}
+.dev-btn.primary:hover { filter: brightness(1.08); }
+.dev-btn.danger {
+  color: var(--c-danger, #e5484d);
+  border-color: rgba(229, 72, 77, 0.3);
+}
+.dev-btn.danger:hover { background: rgba(229, 72, 77, 0.06); }
+.dev-btn.ghost { border: none; background: transparent; color: var(--c-t3); }
+.dev-btn.ghost:hover { color: var(--c-t0); }
+.dev-btn.sm { height: 26px; padding: 0 10px; font-size: 11.5px; }
+
+.dev-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.dev-table th {
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--c-t3);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--c-border);
+}
+.dev-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--c-border);
+  color: var(--c-t1);
+  vertical-align: middle;
+}
+.dev-table code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.dev-table tr.dead td { opacity: 0.5; }
+.dev-table .scopes-cell {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--c-t3);
+  max-width: 200px;
+}
+
+.state {
+  font-size: 11px;
+  font-weight: 560;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.state.active { color: #2e9e5b; background: rgba(46, 158, 91, 0.1); }
+.state.revoked { color: var(--c-danger, #e5484d); background: rgba(229, 72, 77, 0.08); }
+.state.expired { color: var(--c-t3); background: var(--c-bg3); }
+.state.suspended { color: #b7791f; background: rgba(183, 121, 31, 0.1); }
+
+.dev-empty {
+  padding: 40px 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--c-t3);
+}
+
+.dev-banner {
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  border: 1px solid rgba(183, 121, 31, 0.3);
+  background: rgba(183, 121, 31, 0.06);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--c-t2);
+  line-height: 1.55;
+}
+
+.f-label {
+  display: block;
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--c-t1);
+}
+.f-label:first-child { margin-top: 0; }
+.f-input {
+  width: 100%;
+  max-width: 380px;
+  height: 34px;
+  border: 1px solid var(--c-border);
+  border-radius: 7px;
+  background: var(--c-input, var(--c-bg3));
+  color: var(--c-t0);
+  font-size: 12.5px;
+  font-family: var(--font);
+  padding: 0 11px;
+  box-sizing: border-box;
+}
+.f-input:focus { outline: none; border-color: var(--c-primary); }
+.f-error {
+  margin: 10px 0;
+  padding: 7px 11px;
+  font-size: 12px;
+  color: var(--c-danger, #e5484d);
+  background: rgba(229, 72, 77, 0.06);
+  border: 1px solid rgba(229, 72, 77, 0.12);
+  border-radius: 7px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.stat-card {
+  background: var(--c-bg2);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.stat-card .k {
+  font-size: 11px;
+  color: var(--c-t3);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.stat-card .v {
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 640;
+  font-family: var(--mono);
+  color: var(--c-t0);
+}
+.stat-card .sub {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--c-t3);
+}
