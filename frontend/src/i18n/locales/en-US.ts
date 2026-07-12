@@ -23,6 +23,16 @@ export default {
     saveFailed: 'Failed to save',
   },
 
+  undoSend: {
+    countdown: 'Sending in {n}s',
+    undo: 'Undo',
+    cancelling: 'Undoing…',
+    sent: 'Email sent',
+    restored: 'Send cancelled — restored to compose',
+    tooLate: 'Too late — email already sent',
+    cancelFailed: 'Failed to cancel send',
+  },
+
   nav: {
     mail: 'Mail',
     inbox: 'Inbox',

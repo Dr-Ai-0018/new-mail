@@ -23,6 +23,16 @@ export default {
     saveFailed: '保存失败',
   },
 
+  undoSend: {
+    countdown: '{n} 秒后发出',
+    undo: '撤销',
+    cancelling: '撤回中…',
+    sent: '已发出',
+    restored: '已撤回,内容已恢复到撰写框',
+    tooLate: '来不及了,邮件已发出',
+    cancelFailed: '撤回失败',
+  },
+
   nav: {
     mail: '邮件',
     inbox: '收件箱',

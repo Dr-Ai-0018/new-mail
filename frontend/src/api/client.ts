@@ -86,9 +86,9 @@ class ApiClient {
 
     if (!res.ok) {
       const body = await res.json().catch(() => null)
-      const err: ApiError = body ?? {
-        error: 'UnknownError',
-        message: res.statusText,
+      const err: ApiError & { status: number } = {
+        ...(body ?? { error: 'UnknownError', message: res.statusText }),
+        status: res.status,
       }
       throw err
     }

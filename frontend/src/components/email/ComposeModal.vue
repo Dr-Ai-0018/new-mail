@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import * as emailApi from '@/api/emails'
 import * as usersApi from '@/api/users'
 import { useToast } from '@/composables/useToast'
+import { useUndoSend } from '@/composables/useUndoSend'
 import type { AttachmentUpload } from '@/types'
 
 const toast = useToast()
@@ -155,6 +156,7 @@ watch(() => ui.composeOpen, async (open) => {
     subject.value = prefill.subject ?? ''
     body.value = plainToHtml(prefill.body ?? '')
     inReplyToId.value = prefill.inReplyToId
+    uploadedAttachments.value = prefill.attachments ? [...prefill.attachments] : []
     hasDraftToRestore.value = false
     allowSignature = true
   } else {
@@ -283,7 +285,15 @@ async function handleSend() {
   try {
     const htmlBody = DOMPurify.sanitize(body.value)
     const textBody = editorRef.value?.getText() ?? ''
-    await emailApi.sendEmail({
+    // 撤回时回填撰写框用的快照(发送前捕获,含附件)
+    const snapshot = {
+      to: to.value,
+      subject: subject.value,
+      body: body.value,
+      inReplyToId: inReplyToId.value,
+      attachments: uploadedAttachments.value.length ? [...uploadedAttachments.value] : undefined,
+    }
+    const resp = await emailApi.sendEmail({
       to: recipients,
       subject: subject.value,
       html_body: htmlBody,
@@ -298,7 +308,12 @@ async function handleSend() {
     localStorage.removeItem(DRAFT_KEY)
     stopDraftTimer()
     ui.composeOpen = false
-    toast.success('Email sent successfully')
+    if (resp.status === 'queued' && resp.outboxId && resp.sendAt) {
+      // 进入撤回窗口:底部倒计时 pill 接管反馈
+      useUndoSend().track({ outboxId: resp.outboxId, sendAt: resp.sendAt, snapshot })
+    } else {
+      toast.success('Email sent successfully')
+    }
   } catch (e: unknown) {
     const err = e as { message?: string; detail?: string }
     error.value = err.message ?? err.detail ?? 'Failed to send email'

@@ -101,6 +101,7 @@ describe('ApiClient', () => {
       await expect(ApiClientModule.api.get('/missing')).rejects.toEqual({
         error: 'NotFound',
         message: 'Resource not found',
+        status: 404,
       })
     })
 

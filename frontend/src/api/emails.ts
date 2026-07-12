@@ -84,8 +84,33 @@ export interface SendEmailPayload {
   attachments?: AttachmentUpload[]
 }
 
-export async function sendEmail(payload: SendEmailPayload) {
+export interface SendEmailResponse {
+  status: 'sent' | 'queued'
+  email_id?: string | null
+  outboxId?: string | null
+  sendAt?: string | null
+}
+
+export async function sendEmail(payload: SendEmailPayload): Promise<SendEmailResponse> {
   return api.post('/emails/send', payload)
+}
+
+export interface CancelOutboxResponse {
+  status: 'cancelled'
+  outboxId: string
+  message: {
+    to: Array<{ email: string; name?: string }>
+    cc: Array<{ email: string; name?: string }>
+    bcc: Array<{ email: string; name?: string }>
+    subject: string
+    textBody: string
+    htmlBody: string
+  }
+}
+
+/** 撤回延迟队列里的邮件;已真实发出时后端返回 409 */
+export async function cancelOutbox(outboxId: string): Promise<CancelOutboxResponse> {
+  return api.post(`/emails/outbox/${encodeURIComponent(outboxId)}/cancel`)
 }
 
 export interface SaveDraftPayload {

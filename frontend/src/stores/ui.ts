@@ -1,12 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-import type { NavMode, ThemeMode } from '@/types'
+import type { NavMode, ThemeMode, AttachmentUpload } from '@/types'
 
 export interface ComposePrefill {
   to?: string
   subject?: string
   body?: string
   inReplyToId?: string
+  attachments?: AttachmentUpload[]
 }
 
 export interface EmailTab {
