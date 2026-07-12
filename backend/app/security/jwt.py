@@ -8,7 +8,12 @@ import jwt
 from app.config import settings
 
 
-def create_access_token(user_id: int, username: str, token_version: int = 0) -> str:
+def create_access_token(
+    user_id: int,
+    username: str,
+    token_version: int = 0,
+    session_id: str | None = None,
+) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
     payload = {
         "sub": str(user_id),
@@ -17,10 +22,16 @@ def create_access_token(user_id: int, username: str, token_version: int = 0) -> 
         "ver": token_version,
         "exp": expire,
     }
+    if session_id:
+        payload["sid"] = session_id
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def create_refresh_token(user_id: int, token_version: int = 0) -> str:
+def create_refresh_token(
+    user_id: int,
+    token_version: int = 0,
+    session_id: str | None = None,
+) -> str:
     expire = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days)
     payload = {
         "sub": str(user_id),
@@ -29,6 +40,8 @@ def create_refresh_token(user_id: int, token_version: int = 0) -> str:
         "ver": token_version,
         "exp": expire,
     }
+    if session_id:
+        payload["sid"] = session_id
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 

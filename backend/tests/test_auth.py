@@ -295,6 +295,7 @@ async def test_login_and_refresh_functions_cover_remaining_branches(session_fact
         with pytest.raises(HTTPException) as revoked:
             await auth_router.refresh(
                 RefreshRequest(refresh_token=revoked_token),
+                request=make_request("/api/v1/auth/refresh"),
                 db=session,
                 _=None,
             )
@@ -308,6 +309,7 @@ async def test_login_and_refresh_functions_cover_remaining_branches(session_fact
         with pytest.raises(HTTPException) as missing:
             await auth_router.refresh(
                 RefreshRequest(refresh_token=fresh_token),
+                request=make_request("/api/v1/auth/refresh"),
                 db=session,
                 _=None,
             )

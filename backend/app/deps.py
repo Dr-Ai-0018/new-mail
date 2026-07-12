@@ -13,6 +13,7 @@ from app.database import get_db
 from app.http import get_http_client
 from app.logging_utils import format_log_fields
 from app.models.user import User
+from app.models.user_session import UserSession
 from app.security.crypto import decrypt
 from app.security.jwt import decode_token
 from app.services.jmap_client import JMAPClient
@@ -55,6 +56,8 @@ async def get_current_user(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
         user_id = int(payload["sub"])
         token_version = int(payload.get("ver", 0))
+        session_id = payload.get("sid")
+        request.state.session_id = session_id
         decode_ms = (time.perf_counter() - decode_start) * 1000
     except Exception:
         logger.warning(
@@ -104,6 +107,18 @@ async def get_current_user(
             ),
         )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token revoked")
+    if session_id:
+        active_session = (
+            await db.execute(
+                select(UserSession.id).where(
+                    UserSession.id == session_id,
+                    UserSession.user_id == user.id,
+                    UserSession.revoked_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if active_session is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked")
     return user
 
 
