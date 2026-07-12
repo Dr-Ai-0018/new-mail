@@ -120,6 +120,27 @@ class FakeJMAPClient:
          = emails[position:position + limit]
         return {"emails": , "total": len(emails)}
 
+    async def search_emails(
+        self,
+        query: str,
+        limit: int = 50,
+        mailbox_id: str | None = None,
+        unread: bool | None = None,
+        position: int = 0,
+    ) -> dict[str, Any]:
+        emails = [
+            email for email in self.emails_by_id.values()
+            if query.casefold() in f"{email.get('subject', '')} {email.get('preview', '')}".casefold()
+        ]
+        if mailbox_id is not None:
+            emails = [email for email in emails if email["mailboxIds"].get(mailbox_id)]
+        if unread is True:
+            emails = [email for email in emails if not email["keywords"].get("$seen")]
+        elif unread is False:
+            emails = [email for email in emails if email["keywords"].get("$seen")]
+        emails.sort(key=lambda item: item["receivedAt"], reverse=True)
+        return {"emails": emails[position:position + limit], "total": len(emails)}
+
     async def get_email(self, email_id: str) -> dict[str, Any] | None:
         return self.emails_by_id.get(email_id)
 
@@ -192,6 +213,13 @@ class FakeJMAPClient:
         for email_id, patch in updates.items():
             self._apply_updates(self.emails_by_id[email_id], patch)
         return {"success": len(updates), "failed": 0, "errors": None}
+
+    async def batch_destroy_emails(self, ids: list[str]) -> dict[str, Any]:
+        destroyed = 0
+        for email_id in ids:
+            if self.emails_by_id.pop(email_id, None) is not None:
+                destroyed += 1
+        return {"success": destroyed, "failed": len(ids) - destroyed, "errors": None}
 
     async def batch_move_like_action(self, ids: list[str], target_mailbox_id: str) -> dict[str, Any]:
         for email_id in ids:

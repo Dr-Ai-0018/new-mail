@@ -21,6 +21,8 @@ DEFAULT_SYSTEM_CONFIG: dict[str, bool | float | int] = {
     "registration_enabled": True,
     "rate_limit_multiplier": 1.0,
     "developer_application_cooldown_days": 7,
+    "dev_api_rate_limit_per_minute": 120,
+    "developer_send_limit_per_hour": 30,
 }
 
 

@@ -4,14 +4,17 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit_log import AuditLog
-from app.models.developer import ApiToken, DeveloperProfile
+from app.models.developer import ApiToken, DeveloperProfile, ManagedMailbox
+from app.models.system_config import SystemConfig
 from app.models.user import User
-from app.security.crypto import encrypt
+from app.security.crypto import decrypt, encrypt
 from app.security.jwt import create_access_token
 from app.security.password import hash_password
 from app.services.dev_auth import hash_api_token
+from app.routers import dev_api as dev_api_router
 
 
 def _headers(token: str) -> dict[str, str]:
@@ -33,6 +36,371 @@ async def _apply_and_approve(client, access_token: str, admin_access_token: str,
     )
     assert approved.status_code == 200
     return approved.json()
+
+
+async def _make_dev_token(client, access_token: str, admin_access_token: str, scopes: list[str], quota: int = 3):
+    await _apply_and_approve(client, access_token, admin_access_token, quota=quota)
+    created = await client.post(
+        "/api/v1/dev/tokens",
+        headers=_headers(access_token),
+        json={"name": "S15", "scopes": scopes},
+    )
+    assert created.status_code == 201
+    return created.json()["token"]
+
+
+@pytest.mark.asyncio
+async def test_dev_mailbox_crud_quota_reserved_names_and_audit(
+    client,
+    access_token,
+    admin_access_token,
+    session_factory,
+    user,
+    monkeypatch,
+):
+    token = await _make_dev_token(
+        client,
+        access_token,
+        admin_access_token,
+        ["mailboxes:read", "mailboxes:write"],
+        quota=1,
+    )
+    created_remote: list[str] = []
+    deleted_remote: list[str] = []
+
+    async def fake_create(username: str, display_name: str) -> str:
+        created_remote.append(username)
+        return "managed-password"
+
+    async def fake_delete(username: str) -> None:
+        deleted_remote.append(username)
+
+    monkeypatch.setattr(dev_api_router.stalwart_admin, "create_account", fake_create)
+    monkeypatch.setattr(dev_api_router.stalwart_admin, "delete_account", fake_delete)
+
+    reserved = await client.post(
+        "/api/dev/v1/mailboxes",
+        headers=_headers(token),
+        json={"localpart": "postmaster", "label": "Nope"},
+    )
+    assert reserved.status_code == 422
+    assert reserved.json()["error"]["code"] == "validation_error"
+
+    created = await client.post(
+        "/api/dev/v1/mailboxes",
+        headers=_headers(token),
+        json={"localpart": "buildbot", "label": "Build Bot"},
+    )
+    assert created.status_code == 201
+    mailbox = created.json()["mailbox"]
+    assert mailbox["address"] == "buildbot@example.com"
+    assert created_remote == ["buildbot"]
+
+    listed = await client.get("/api/dev/v1/mailboxes", headers=_headers(token))
+    assert listed.status_code == 200
+    assert listed.json()["quotaUsed"] == 1
+    assert listed.json()["quotaLimit"] == 1
+
+    over_quota = await client.post(
+        "/api/dev/v1/mailboxes",
+        headers=_headers(token),
+        json={"localpart": "secondbot", "label": "Second"},
+    )
+    assert over_quota.status_code == 403
+    assert over_quota.json()["error"]["code"] == "quota_exceeded"
+
+    deleted = await client.delete(
+        f"/api/dev/v1/mailboxes/{mailbox['id']}",
+        headers=_headers(token),
+    )
+    assert deleted.status_code == 200
+    assert deleted_remote == ["buildbot"]
+
+    async with session_factory() as session:
+        actions = (
+            await session.execute(
+                select(AuditLog.action).where(
+                    AuditLog.action.in_(["dev.mailbox_create", "dev.mailbox_delete"])
+                )
+            )
+        ).scalars().all()
+        assert set(actions) == {"dev.mailbox_create", "dev.mailbox_delete"}
+
+
+@pytest.mark.asyncio
+async def test_dev_mailbox_cross_owner_is_hidden(
+    client,
+    access_token,
+    admin_access_token,
+    session_factory,
+    user,
+):
+    token = await _make_dev_token(
+        client,
+        access_token,
+        admin_access_token,
+        ["mailboxes:read", "mailboxes:write", "messages:read"],
+    )
+    async with session_factory() as session:
+        other = User(
+            username="mailowner",
+            email="mailowner@example.com",
+            display_name="Mailbox Owner",
+            hashed_password=hash_password("StrongPass1"),
+            stalwart_username="mailowner",
+            encrypted_app_password=encrypt("password"),
+            settings={},
+        )
+        session.add(other)
+        await session.flush()
+        mailbox = ManagedMailbox(
+            owner_user_id=other.id,
+            address="secretbox@example.com",
+            stalwart_username="secretbox",
+            encrypted_app_password=encrypt("secret"),
+            label="Secret",
+            status="active",
+            created_via="dev_api",
+        )
+        session.add(mailbox)
+        await session.commit()
+        await session.refresh(mailbox)
+        mailbox_id = mailbox.id
+
+    hidden = await client.get(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages",
+        headers=_headers(token),
+    )
+    assert hidden.status_code == 404
+    assert hidden.json()["error"]["code"] == "not_found"
+
+
+@pytest.mark.asyncio
+async def test_dev_mailbox_delete_restores_remote_account_when_db_commit_fails(
+    client,
+    access_token,
+    admin_access_token,
+    session_factory,
+    user,
+    monkeypatch,
+):
+    token = await _make_dev_token(
+        client,
+        access_token,
+        admin_access_token,
+        ["mailboxes:write"],
+    )
+    async with session_factory() as session:
+        mailbox = ManagedMailbox(
+            owner_user_id=user.id,
+            address="compensate@example.com",
+            stalwart_username="compensate",
+            encrypted_app_password=encrypt("old-password"),
+            label="Compensate",
+            status="active",
+            created_via="dev_api",
+        )
+        session.add(mailbox)
+        await session.commit()
+        await session.refresh(mailbox)
+        mailbox_id = mailbox.id
+
+    operations: list[str] = []
+    fail_next_commit = {"value": False}
+    original_commit = AsyncSession.commit
+
+    async def fake_delete(username: str) -> None:
+        operations.append(f"delete:{username}")
+        fail_next_commit["value"] = True
+
+    async def fake_create(username: str, display_name: str) -> str:
+        operations.append(f"create:{username}")
+        return "replacement-password"
+
+    async def flaky_commit(self) -> None:
+        if fail_next_commit["value"]:
+            fail_next_commit["value"] = False
+            raise RuntimeError("simulated database commit failure")
+        await original_commit(self)
+
+    monkeypatch.setattr(dev_api_router.stalwart_admin, "delete_account", fake_delete)
+    monkeypatch.setattr(dev_api_router.stalwart_admin, "create_account", fake_create)
+    monkeypatch.setattr(AsyncSession, "commit", flaky_commit)
+
+    response = await client.delete(
+        f"/api/dev/v1/mailboxes/{mailbox_id}",
+        headers=_headers(token),
+    )
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "upstream_error"
+    assert operations == ["delete:compensate", "create:compensate"]
+
+    async with session_factory() as session:
+        restored = await session.get(ManagedMailbox, mailbox_id)
+        assert restored is not None
+        assert decrypt(restored.encrypted_app_password) == "replacement-password"
+
+
+@pytest.mark.asyncio
+async def test_dev_message_full_flow_with_fake_jmap(
+    client,
+    access_token,
+    admin_access_token,
+    session_factory,
+    user,
+    fake_jmap_client,
+    monkeypatch,
+):
+    token = await _make_dev_token(
+        client,
+        access_token,
+        admin_access_token,
+        ["messages:read", "messages:send", "messages:write"],
+    )
+    async with session_factory() as session:
+        mailbox = ManagedMailbox(
+            owner_user_id=user.id,
+            address="robot@example.com",
+            stalwart_username="robot",
+            encrypted_app_password=encrypt("secret"),
+            label="Robot",
+            status="active",
+            created_via="dev_api",
+        )
+        session.add(mailbox)
+        await session.commit()
+        await session.refresh(mailbox)
+        mailbox_id = mailbox.id
+
+    monkeypatch.setattr(dev_api_router, "build_managed_jmap_client", lambda mailbox: fake_jmap_client)
+
+    listed = await client.get(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages",
+        headers=_headers(token),
+        params={"folder": "inbox", "unread": "true", "limit": 1},
+    )
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()["messages"]] == ["email-1"]
+
+    searched = await client.get(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages",
+        headers=_headers(token),
+        params={"folder": "inbox", "unread": "true", "q": "hello"},
+    )
+    assert searched.status_code == 200
+    assert [item["id"] for item in searched.json()["messages"]] == ["email-1"]
+
+    detail = await client.get(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages/email-1",
+        headers=_headers(token),
+    )
+    assert detail.status_code == 200
+    assert detail.json()["message"]["subject"] == "Hello"
+
+    sent = await client.post(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages/send",
+        headers=_headers(token),
+        json={
+            "to": ["friend@example.com"],
+            "subject": "API hello",
+            "text_body": "Hello from API",
+        },
+    )
+    assert sent.status_code == 200
+    assert sent.json() == {"status": "sent", "messageId": "sent-1"}
+    assert fake_jmap_client.sent_payloads[0]["from_email"] == "robot@example.com"
+
+    marked = await client.post(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages/batch",
+        headers=_headers(token),
+        json={"action": "read", "ids": ["email-1"]},
+    )
+    assert marked.status_code == 200
+    assert fake_jmap_client.emails_by_id["email-1"]["keywords"]["$seen"] is True
+
+    moved = await client.post(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages/batch",
+        headers=_headers(token),
+        json={"action": "move", "ids": ["email-1"], "folder": "archive"},
+    )
+    assert moved.status_code == 200
+    assert fake_jmap_client.emails_by_id["email-1"]["mailboxIds"] == {"mb-archive": True}
+
+    deleted = await client.delete(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages/email-1",
+        headers=_headers(token),
+    )
+    assert deleted.status_code == 200
+    assert "email-1" not in fake_jmap_client.emails_by_id
+
+
+@pytest.mark.asyncio
+async def test_dev_rate_limit_and_send_redline_fail_closed(
+    client,
+    access_token,
+    admin_access_token,
+    session_factory,
+    user,
+    fake_jmap_client,
+    monkeypatch,
+):
+    token = await _make_dev_token(
+        client,
+        access_token,
+        admin_access_token,
+        ["mailboxes:read", "messages:send"],
+    )
+    async with session_factory() as session:
+        session.add(SystemConfig(key="dev_api_rate_limit_per_minute", value=2, updated_by=user.id))
+        session.add(SystemConfig(key="developer_send_limit_per_hour", value=1, updated_by=user.id))
+        mailbox = ManagedMailbox(
+            owner_user_id=user.id,
+            address="ratelimit@example.com",
+            stalwart_username="ratelimit",
+            encrypted_app_password=encrypt("secret"),
+            label="Rate Limit",
+            status="active",
+            created_via="dev_api",
+        )
+        session.add(mailbox)
+        await session.commit()
+        await session.refresh(mailbox)
+        mailbox_id = mailbox.id
+
+    first = await client.get("/api/dev/v1/mailboxes", headers=_headers(token))
+    second = await client.get("/api/dev/v1/mailboxes", headers=_headers(token))
+    limited = await client.get("/api/dev/v1/mailboxes", headers=_headers(token))
+    assert first.status_code == second.status_code == 200
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "60"
+
+    import app.redis as redis_module
+
+    await redis_module.redis_client.flushall()
+    monkeypatch.setattr(dev_api_router, "build_managed_jmap_client", lambda mailbox: fake_jmap_client)
+    first_send = await client.post(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages/send",
+        headers=_headers(token),
+        json={"to": ["friend@example.com"], "text_body": "first send"},
+    )
+    redline = await client.post(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages/send",
+        headers=_headers(token),
+        json={"to": ["friend@example.com"], "text_body": "second send"},
+    )
+    assert first_send.status_code == 200
+    assert redline.status_code == 429
+    assert redline.headers["retry-after"] == "3600"
+
+    await redis_module.redis_client.flushall()
+    redis_module.redis_client = None
+    rejected = await client.post(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages/send",
+        headers=_headers(token),
+        json={"to": ["friend@example.com"], "text_body": "must fail closed"},
+    )
+    assert rejected.status_code == 503
+    assert rejected.json()["error"]["code"] == "rate_limited"
 
 
 @pytest.mark.asyncio

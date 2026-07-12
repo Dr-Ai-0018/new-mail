@@ -2,11 +2,18 @@
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.security.mailbox_names import validate_mailbox_localpart
+
 
 class RegisterRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9_-]+$")
+    username: str = Field(min_length=3, max_length=32)
     password: str = Field(min_length=8, max_length=128)
     display_name: str = Field(min_length=1, max_length=128)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        return validate_mailbox_localpart(value)
 
     @field_validator("password")
     @classmethod

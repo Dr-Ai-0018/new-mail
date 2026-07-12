@@ -849,17 +849,36 @@ class JMAPClient:
                 return resp[1].get("list", [])
         return []
 
-    async def search_emails(self, query: str, limit: int = 50) -> dict:
+    async def search_emails(
+        self,
+        query: str,
+        limit: int = 50,
+        mailbox_id: str | None = None,
+        unread: bool | None = None,
+        position: int = 0,
+    ) -> dict:
         """搜索邮件"""
+        conditions: list[dict[str, Any]] = [{"text": query}]
+        if mailbox_id:
+            conditions.append({"inMailbox": mailbox_id})
+        if unread is True:
+            conditions.append({"notKeyword": "$seen"})
+        elif unread is False:
+            conditions.append({"hasKeyword": "$seen"})
+        query_filter = conditions[0] if len(conditions) == 1 else {
+            "operator": "AND",
+            "conditions": conditions,
+        }
         data = await self._call(
             ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
             [
                 ["Email/query", {
                     "accountId": self._account_id,
-                    "filter": {"text": query},
+                    "filter": query_filter,
                     "sort": [{"property": "receivedAt", "isAscending": False}],
                     "calculateTotal": True,
                     "limit": limit,
+                    "position": position,
                 }, "0"],
                 ["Email/get", {
                     "accountId": self._account_id,
