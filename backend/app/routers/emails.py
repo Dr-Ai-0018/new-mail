@@ -1,5 +1,6 @@
 """邮件操作路由"""
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -16,6 +17,7 @@ from app.schemas.email import (
     AttachmentUploadResponse,
     BatchEmailActionRequest,
     BatchEmailActionResponse,
+    CancelOutboxResponse,
     EmailFilterDeleteResponse,
     EmailFilterListResponse,
     EmailFilterResponse,
@@ -34,6 +36,13 @@ from app.schemas.email import (
     sanitize_attachment_name,
 )
 from app.services.audit import safe_log_audit
+from app.services.delayed_send import (
+    OutboxAlreadySentError,
+    OutboxNotFoundError,
+    OutboxUnavailableError,
+    cancel_delayed_email,
+    enqueue_delayed_email,
+)
 from app.services.jmap_client import JMAPClient
 
 router = APIRouter(prefix="/emails", tags=["emails"])
@@ -85,7 +94,12 @@ async def list_identities(
     return {"identities": identities}
 
 
-@router.post("/send", response_model=SendEmailResponse, status_code=status.HTTP_200_OK)
+@router.post(
+    "/send",
+    response_model=SendEmailResponse,
+    response_model_exclude_none=True,
+    status_code=status.HTTP_200_OK,
+)
 async def send_email(
     req: SendEmailRequest,
     user: User = Depends(get_current_user),
@@ -110,19 +124,50 @@ async def send_email(
             in_reply_to = [message_ids[-1]]
             references = list(dict.fromkeys([*(original_email.get("references") or []), message_ids[-1]]))
 
-    result = await jmap.send_email(
-        identity_id=default_identity["id"],
-        from_email=default_identity["email"],
-        to=[recipient.model_dump(exclude_none=True) for recipient in req.to],
-        cc=[recipient.model_dump(exclude_none=True) for recipient in req.cc],
-        bcc=[recipient.model_dump(exclude_none=True) for recipient in req.bcc],
-        subject=req.subject,
-        text_body=req.text_body,
-        html_body=req.html_body,
-        in_reply_to=in_reply_to,
-        references=references,
-        attachments=[attachment.model_dump(by_alias=True, exclude_none=True) for attachment in req.attachments],
-    )
+    send_payload = {
+        "identity_id": default_identity["id"],
+        "from_email": default_identity["email"],
+        "to": [recipient.model_dump(exclude_none=True, mode="json") for recipient in req.to],
+        "cc": [recipient.model_dump(exclude_none=True, mode="json") for recipient in req.cc],
+        "bcc": [recipient.model_dump(exclude_none=True, mode="json") for recipient in req.bcc],
+        "subject": req.subject,
+        "text_body": req.text_body,
+        "html_body": req.html_body,
+        "in_reply_to": in_reply_to,
+        "references": references,
+        "attachments": [
+            attachment.model_dump(by_alias=True, exclude_none=True, mode="json")
+            for attachment in req.attachments
+        ],
+    }
+    delay_seconds = int((user.settings or {}).get("sendDelaySeconds", 5))
+    if delay_seconds > 0:
+        outbox_id = str(uuid4())
+        send_at = datetime.now(timezone.utc) + timedelta(seconds=delay_seconds)
+        try:
+            await enqueue_delayed_email(
+                outbox_id=outbox_id,
+                user_id=user.id,
+                send_at=send_at,
+                send_payload=send_payload,
+                original_message=req.model_dump(by_alias=True, mode="json"),
+            )
+        except OutboxUnavailableError as exc:
+            raise HTTPException(status_code=503, detail="Delayed send queue unavailable") from exc
+        await safe_log_audit(
+            db,
+            action="email.send_scheduled",
+            detail={"subject": req.subject, "to_count": len(req.to), "outbox_id": outbox_id},
+            user_id=user.id,
+            commit=True,
+        )
+        return {
+            "status": "queued",
+            "outboxId": outbox_id,
+            "sendAt": send_at.isoformat().replace("+00:00", "Z"),
+        }
+
+    result = await jmap.send_email(**send_payload)
     sent_email_id = jmap.extract_sent_email_id(result)
     await safe_log_audit(
         db,
@@ -131,10 +176,7 @@ async def send_email(
         user_id=user.id,
         commit=True,
     )
-    return {
-        "status": "sent",
-        "email_id": sent_email_id,
-    }
+    return {"status": "sent", "email_id": sent_email_id}
 
 
 @router.post("/drafts", response_model=SaveDraftResponse, status_code=status.HTTP_200_OK)
@@ -295,6 +337,31 @@ async def upload_attachment(
         "size": result["size"],
         "name": filename,
     }
+
+
+@router.post("/outbox/{outbox_id}/cancel", response_model=CancelOutboxResponse)
+async def cancel_outbox_email(
+    outbox_id: str,
+    user: User = Depends(get_current_user),
+    db=Depends(get_db),
+    _: None = rate_limit("emails-outbox-cancel", 20, 60, scope="user", fail_closed=True),
+):
+    try:
+        message = await cancel_delayed_email(outbox_id=outbox_id, user_id=user.id)
+    except OutboxAlreadySentError as exc:
+        raise HTTPException(status_code=409, detail="already_sent") from exc
+    except OutboxNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Outbox item not found") from exc
+    except OutboxUnavailableError as exc:
+        raise HTTPException(status_code=503, detail="Delayed send queue unavailable") from exc
+    await safe_log_audit(
+        db,
+        action="email.send_cancel",
+        detail={"outbox_id": outbox_id},
+        user_id=user.id,
+        commit=True,
+    )
+    return {"status": "cancelled", "outboxId": outbox_id, "message": message}
 
 
 @router.get("/{email_id}/attachments/{blob_id}")
