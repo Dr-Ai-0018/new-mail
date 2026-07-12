@@ -47,16 +47,78 @@ const staticItems = computed<CmdItem[]>(() => {
   return items
 })
 
-const filteredItems = computed(() => {
-  if (!query.value.trim()) return staticItems.value
-  const q = query.value.toLowerCase()
-  return staticItems.value.filter((item) =>
-    item.label.toLowerCase().includes(q),
-  )
+// ── 上下文操作(有打开的邮件时才出现) ──
+const contextItems = computed<CmdItem[]>(() => {
+  const email = emailStore.selectedEmail
+  if (!email) return []
+  const id = email.id
+  const starred = !!email.keywords?.['$flagged']
+  return [
+    { id: 'ctx-archive', icon: 'archive', label: 'Archive current email', shortcut: 'E', group: 'Current email', action: () => { close(); emailStore.archiveEmail(id) } },
+    { id: 'ctx-star', icon: 'star', label: starred ? 'Unstar current email' : 'Star current email', shortcut: 'S', group: 'Current email', action: () => { close(); emailStore.toggleStar(id) } },
+    { id: 'ctx-delete', icon: 'trash', label: 'Delete current email', shortcut: '#', group: 'Current email', action: () => { close(); emailStore.deleteEmailById(id) } },
+  ]
 })
 
+// ── 模式前缀:`>` = 纯命令,`@` = 联系人,其余混合 ──
+const mode = computed<'mixed' | 'command' | 'contact'>(() => {
+  if (query.value.startsWith('>')) return 'command'
+  if (query.value.startsWith('@')) return 'contact'
+  return 'mixed'
+})
+const term = computed(() =>
+  mode.value === 'mixed' ? query.value.trim() : query.value.slice(1).trim(),
+)
+
+/** 简版 fuzzy:子序列匹配;连续命中 +2、词首 +3,长 label 轻微降权;null = 不匹配 */
+function fuzzyScore(needle: string, haystack: string): number | null {
+  if (!needle) return 0
+  const h = haystack.toLowerCase()
+  let score = 0
+  let searchFrom = 0
+  let prevHit = -2
+  for (const ch of needle.toLowerCase()) {
+    if (ch === ' ') continue
+    const idx = h.indexOf(ch, searchFrom)
+    if (idx === -1) return null
+    score += 1
+    if (idx === prevHit + 1) score += 2
+    if (idx === 0 || h[idx - 1] === ' ') score += 3
+    prevHit = idx
+    searchFrom = idx + 1
+  }
+  return score - h.length * 0.01
+}
+
+const filteredItems = computed(() => {
+  const base = [...contextItems.value, ...staticItems.value]
+  if (!term.value) return base
+  const scored: Array<{ item: CmdItem; score: number }> = []
+  for (const item of base) {
+    const score = fuzzyScore(term.value, item.label)
+    if (score !== null) scored.push({ item, score })
+  }
+  scored.sort((a, b) => b.score - a.score)
+  return scored.map((s) => s.item)
+})
+
+// ── 联系人模式(@):从近期往来邮件里抽取收发件人 ──
+interface ContactHit { name: string; email: string }
+const contactResults = ref<ContactHit[]>([])
+
+const contactItems = computed<CmdItem[]>(() =>
+  contactResults.value.map((c) => ({
+    id: `contact-${c.email}`,
+    icon: 'user',
+    label: c.name && c.name !== c.email ? `${c.name} <${c.email}>` : c.email,
+    group: 'Contacts',
+    action: () => { close(); ui.openComposeWith({ to: c.email }) },
+  })),
+)
+
 const allItems = computed(() => {
-  const cmds = filteredItems.value
+  if (mode.value === 'contact') return contactItems.value
+  if (mode.value === 'command') return filteredItems.value
   const emails = searchResults.value.map((e): CmdItem => ({
     id: `email-${e.id}`,
     icon: 'mail',
@@ -64,7 +126,7 @@ const allItems = computed(() => {
     group: 'Emails',
     action: () => openEmail(e.id),
   }))
-  return [...cmds, ...emails]
+  return [...filteredItems.value, ...emails]
 })
 
 const groupedItems = computed(() => {
@@ -85,14 +147,26 @@ watch(() => ui.commandPaletteOpen, (open) => {
   }
 })
 
-watch(query, (q) => {
+watch(query, () => {
   focusedIndex.value = 0
   if (searchTimer) clearTimeout(searchTimer)
-  if (q.trim().length >= 2) {
+  const t = term.value
+  if (mode.value === 'contact') {
+    searchResults.value = []
+    if (t.length >= 1) {
+      searching.value = true
+      searchTimer = setTimeout(() => doContactSearch(t), 300)
+    } else {
+      contactResults.value = []
+      searching.value = false
+    }
+  } else if (mode.value === 'mixed' && t.length >= 2) {
+    contactResults.value = []
     searching.value = true
-    searchTimer = setTimeout(() => doSearch(q.trim()), 300)
+    searchTimer = setTimeout(() => doSearch(t), 300)
   } else {
     searchResults.value = []
+    contactResults.value = []
     searching.value = false
   }
 })
@@ -103,6 +177,28 @@ async function doSearch(q: string) {
     searchResults.value = result.emails
   } catch {
     searchResults.value = []
+  } finally {
+    searching.value = false
+  }
+}
+
+async function doContactSearch(q: string) {
+  try {
+    const result = await emailApi.searchEmails(q, 20)
+    const ql = q.toLowerCase()
+    const seen = new Map<string, ContactHit>()
+    for (const e of result.emails) {
+      for (const p of [...(e.from ?? []), ...(e.to ?? [])]) {
+        if (!p.email || seen.has(p.email)) continue
+        const name = p.name || ''
+        if (name.toLowerCase().includes(ql) || p.email.toLowerCase().includes(ql)) {
+          seen.set(p.email, { name, email: p.email })
+        }
+      }
+    }
+    contactResults.value = [...seen.values()].slice(0, 6)
+  } catch {
+    contactResults.value = []
   } finally {
     searching.value = false
   }
@@ -147,6 +243,7 @@ const iconPaths: Record<string, string> = {
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   mail: 'M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z M22 6l-10 7L2 6',
   star: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z',
+  user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   archive: 'M21 8v13H3V8 M1 3h22v5H1z M10 12h4',
   alert: 'M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
@@ -166,7 +263,7 @@ const iconPaths: Record<string, string> = {
               <input
                 ref="inputRef"
                 v-model="query"
-                placeholder="Search emails, jump to folder..."
+                placeholder="Search emails · > commands · @ contacts"
               />
               <span v-if="searching" class="cmd-spinner" />
             </div>
