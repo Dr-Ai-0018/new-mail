@@ -4,6 +4,8 @@ import logging
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 
 from app.exceptions import DevApiError, StalwartError
@@ -16,6 +18,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def dev_api_error_handler(request: Request, exc: DevApiError):
         return JSONResponse(
             status_code=exc.status_code,
+            headers=exc.headers,
             content={
                 "error": {
                     "code": exc.code,
@@ -24,6 +27,21 @@ def register_exception_handlers(app: FastAPI) -> None:
                 }
             },
         )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith("/api/dev/v1"):
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "validation_error",
+                        "message": "Request validation failed",
+                        "doc": "https://docs.example.com/docs/api/errors#validation_error",
+                    }
+                },
+            )
+        return await request_validation_exception_handler(request, exc)
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
@@ -38,6 +56,17 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StalwartError)
     async def stalwart_error_handler(request: Request, exc: StalwartError):
+        if request.url.path.startswith("/api/dev/v1"):
+            return JSONResponse(
+                status_code=502,
+                content={
+                    "error": {
+                        "code": "upstream_error",
+                        "message": "Mail service temporarily unavailable",
+                        "doc": "https://docs.example.com/docs/api/errors#upstream_error",
+                    }
+                },
+            )
         return JSONResponse(
             status_code=exc.status_code,
             content={
@@ -49,6 +78,17 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(httpx.HTTPStatusError)
     async def httpx_error_handler(request: Request, exc: httpx.HTTPStatusError):
+        if request.url.path.startswith("/api/dev/v1"):
+            return JSONResponse(
+                status_code=502,
+                content={
+                    "error": {
+                        "code": "upstream_error",
+                        "message": "Mail service temporarily unavailable",
+                        "doc": "https://docs.example.com/docs/api/errors#upstream_error",
+                    }
+                },
+            )
         return JSONResponse(
             status_code=502,
             content={
@@ -61,6 +101,17 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
         logger.exception("Unhandled exception while processing %s %s", request.method, request.url.path)
+        if request.url.path.startswith("/api/dev/v1"):
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "error": {
+                        "code": "upstream_error",
+                        "message": "Developer API request failed",
+                        "doc": "https://docs.example.com/docs/api/errors#upstream_error",
+                    }
+                },
+            )
         return JSONResponse(
             status_code=500,
             content={

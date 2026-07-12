@@ -15,6 +15,24 @@ from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest
 from app.security.jwt import create_refresh_token
 
 
+@pytest.mark.asyncio
+async def test_registration_rejects_reserved_mailbox_localpart(client, monkeypatch):
+    called = False
+
+    async def fake_create_account(username: str, display_name: str) -> str:
+        nonlocal called
+        called = True
+        return "password"
+
+    monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fake_create_account)
+    response = await client.post(
+        "/api/v1/auth/register",
+        json={"username": "postmaster", "password": "StrongPass1", "display_name": "Reserved"},
+    )
+    assert response.status_code == 422
+    assert called is False
+
+
 def make_request(path: str = "/api/v1/auth") -> Request:
     return Request({
         "type": "http",

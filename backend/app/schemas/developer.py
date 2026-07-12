@@ -3,7 +3,9 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+
+from app.security.mailbox_names import validate_mailbox_localpart
 
 DEV_SCOPES = {
     "mailboxes:read",
@@ -140,3 +142,87 @@ class DevPingResponse(DeveloperBaseModel):
     status: Literal["ok"]
     developer_id: int = Field(alias="developerId")
     user_id: int = Field(alias="userId")
+
+
+class ManagedMailboxCreate(DeveloperBaseModel):
+    localpart: str
+    label: str = Field(default="", max_length=128)
+
+    @field_validator("localpart")
+    @classmethod
+    def validate_localpart(cls, value: str) -> str:
+        return validate_mailbox_localpart(value)
+
+
+class ManagedMailboxInfo(DeveloperBaseModel):
+    id: int
+    address: str
+    localpart: str
+    label: str
+    status: Literal["active", "suspended"]
+    created_at: datetime = Field(alias="createdAt")
+
+
+class ManagedMailboxCreateResponse(DeveloperBaseModel):
+    mailbox: ManagedMailboxInfo
+
+
+class ManagedMailboxListResponse(DeveloperBaseModel):
+    mailboxes: list[ManagedMailboxInfo]
+    quota_used: int = Field(alias="quotaUsed")
+    quota_limit: int = Field(alias="quotaLimit")
+
+
+class ManagedMailboxDeleteResponse(DeveloperBaseModel):
+    status: Literal["deleted"]
+
+
+class DevMessageListResponse(DeveloperBaseModel):
+    messages: list[dict]
+    total: int
+    next_cursor: str | None = Field(alias="nextCursor")
+
+
+class DevMessageDetailResponse(DeveloperBaseModel):
+    message: dict
+
+
+class DevMessageSendRequest(DeveloperBaseModel):
+    to: list[EmailStr] = Field(min_length=1, max_length=100)
+    cc: list[EmailStr] = Field(default_factory=list, max_length=100)
+    subject: str = Field(default="", max_length=998)
+    text_body: str = Field(default="", max_length=2_000_000)
+    html_body: str = Field(default="", max_length=2_000_000)
+
+    @model_validator(mode="after")
+    def require_body(self):
+        if not self.text_body and not self.html_body:
+            raise ValueError("text_body or html_body is required")
+        return self
+
+
+class DevMessageSendResponse(DeveloperBaseModel):
+    status: Literal["sent"]
+    message_id: str | None = Field(alias="messageId")
+
+
+class DevMessageDeleteResponse(DeveloperBaseModel):
+    status: Literal["deleted"]
+
+
+class DevMessageBatchRequest(DeveloperBaseModel):
+    action: Literal["read", "unread", "delete", "move"]
+    ids: list[str] = Field(min_length=1, max_length=1000)
+    folder: str | None = None
+
+    @model_validator(mode="after")
+    def require_move_folder(self):
+        if self.action == "move" and not self.folder:
+            raise ValueError("folder is required for move")
+        return self
+
+
+class DevMessageBatchResponse(DeveloperBaseModel):
+    success: int
+    failed: int
+    errors: list | dict | None = None

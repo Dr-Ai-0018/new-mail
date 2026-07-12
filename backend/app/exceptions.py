@@ -18,9 +18,16 @@ class JMAPError(StalwartError):
 class DevApiError(Exception):
     """Stable developer API error contract."""
 
-    def __init__(self, code: str, message: str, status_code: int = 401):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        status_code: int = 401,
+        headers: dict[str, str] | None = None,
+    ):
         self.code = code
         self.message = message
         self.status_code = status_code
+        self.headers = headers or {}
         super().__init__(message)
 
