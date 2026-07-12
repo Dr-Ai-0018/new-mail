@@ -10,11 +10,41 @@ import ShortcutsHelp from './ShortcutsHelp.vue'
 import { useUiStore } from '@/stores/ui'
 import { useEmailStore } from '@/stores/email'
 import { useAppearancePrefs } from '@/composables/useAppearancePrefs'
+import { useSettings } from '@/composables/useSettings'
 
 const ui = useUiStore()
 const emailStore = useEmailStore()
 const router = useRouter()
-const { toggleNavMode } = useAppearancePrefs()
+const { toggleNavMode, toggleTheme } = useAppearancePrefs()
+const { settings } = useSettings()
+
+/** 单键快捷键总开关（settings 未加载时默认开启） */
+function shortcutsOn(): boolean {
+  return settings.value?.shortcutsEnabled ?? true
+}
+
+// ── G 两键序列（g → i/s/t/d/a 跳 folder，Gmail 同款） ──
+let gPending = false
+let gTimer: ReturnType<typeof setTimeout> | undefined
+
+const G_TARGETS: Record<string, string> = {
+  i: 'inbox',
+  s: 'starred',
+  t: 'sent',
+  d: 'drafts',
+  a: 'archive',
+}
+
+function armG() {
+  gPending = true
+  if (gTimer) clearTimeout(gTimer)
+  gTimer = setTimeout(() => { gPending = false }, 1500)
+}
+
+function disarmG() {
+  gPending = false
+  if (gTimer) clearTimeout(gTimer)
+}
 
 /** 判断当前焦点是否在可编辑区域（输入框/文本域/contenteditable） */
 function isEditing(e: KeyboardEvent): boolean {
@@ -55,7 +85,13 @@ function handleKeydown(e: KeyboardEvent) {
     toggleNavMode()
     return
   }
+  if (meta && e.key === 'd') {
+    e.preventDefault()
+    void toggleTheme()
+    return
+  }
   if (e.key === 'Escape') {
+    disarmG()
     if (ui.zenMode) { ui.zenMode = false; return }
     if (ui.listDrawerOpen) { ui.listDrawerOpen = false; return }
     if (ui.cardViewOpen) { ui.cardViewOpen = false; return }
@@ -66,12 +102,41 @@ function handleKeydown(e: KeyboardEvent) {
   // ── 以下快捷键仅在非编辑区域、无弹层时生效 ──
   if (isEditing(e) || meta || hasOverlay()) return
 
+  // 单键快捷键总开关（settings.shortcutsEnabled）
+  if (!shortcutsOn()) return
+
   const key = e.key
+
+  // G 序列第二键：g → i/s/t/d/a 跳 folder
+  if (gPending) {
+    disarmG()
+    const target = G_TARGETS[key.toLowerCase()]
+    if (target) {
+      e.preventDefault()
+      router.push(`/mail/${target}`)
+      return
+    }
+    // 非法第二键：不吞按键，继续按单键处理
+  }
+
+  // g → 进入两键序列等待
+  if (key === 'g') {
+    e.preventDefault()
+    armG()
+    return
+  }
 
   // ? → 快捷键帮助
   if (key === '?') {
     e.preventDefault()
     ui.toggleShortcutsHelp()
+    return
+  }
+
+  // / → 命令面板（搜索）
+  if (key === '/') {
+    e.preventDefault()
+    ui.commandPaletteOpen = true
     return
   }
 
@@ -110,6 +175,16 @@ function handleKeydown(e: KeyboardEvent) {
   if (key === 'Enter' || key === 'o') {
     e.preventDefault()
     emailStore.openFocused()
+    return
+  }
+
+  // x → 选中/取消选中当前聚焦邮件（进入批量模式）
+  if (key === 'x') {
+    const id = emailStore.emails[emailStore.focusedIndex]?.id ?? targetId()
+    if (!id) return
+    e.preventDefault()
+    if (!emailStore.batchMode) emailStore.toggleBatchMode()
+    emailStore.toggleSelect(id)
     return
   }
 
