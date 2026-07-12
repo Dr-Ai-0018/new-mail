@@ -17,13 +17,14 @@ RATE_LIMIT_MULTIPLIER_CACHE_TTL = 30
 RATE_LIMIT_MULTIPLIER_REDIS_KEY = "system_config:rate_limit_multiplier"
 _rate_limit_multiplier_cache: tuple[float, float] | None = None
 
-DEFAULT_SYSTEM_CONFIG: dict[str, bool | float] = {
+DEFAULT_SYSTEM_CONFIG: dict[str, bool | float | int] = {
     "registration_enabled": True,
     "rate_limit_multiplier": 1.0,
+    "developer_application_cooldown_days": 7,
 }
 
 
-async def get_system_config_map(db: AsyncSession) -> dict[str, bool | float]:
+async def get_system_config_map(db: AsyncSession) -> dict[str, bool | float | int]:
     result = await db.execute(select(SystemConfig))
     rows = result.scalars().all()
     merged = dict(DEFAULT_SYSTEM_CONFIG)

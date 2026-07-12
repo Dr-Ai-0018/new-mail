@@ -14,3 +14,13 @@ class StalwartError(Exception):
 class JMAPError(StalwartError):
     """JMAP 协议错误"""
 
+
+class DevApiError(Exception):
+    """Stable developer API error contract."""
+
+    def __init__(self, code: str, message: str, status_code: int = 401):
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        super().__init__(message)
+

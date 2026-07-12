@@ -6,12 +6,25 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from app.exceptions import StalwartError
+from app.exceptions import DevApiError, StalwartError
 
 logger = logging.getLogger(__name__)
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(DevApiError)
+    async def dev_api_error_handler(request: Request, exc: DevApiError):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "error": {
+                    "code": exc.code,
+                    "message": exc.message,
+                    "doc": f"https://docs.example.com/docs/api/errors#{exc.code}",
+                }
+            },
+        )
+
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
         return JSONResponse(

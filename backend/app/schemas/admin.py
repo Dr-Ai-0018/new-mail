@@ -80,6 +80,12 @@ class SystemConfigUpdateRequest(AdminBaseModel):
 
     registration_enabled: bool | None = Field(default=None, alias="registrationEnabled")
     rate_limit_multiplier: float | None = Field(default=None, alias="rateLimitMultiplier", ge=0.1, le=10.0)
+    developer_application_cooldown_days: int | None = Field(
+        default=None,
+        alias="developerApplicationCooldownDays",
+        ge=0,
+        le=365,
+    )
 
 
 class DashboardResponse(AdminBaseModel):
