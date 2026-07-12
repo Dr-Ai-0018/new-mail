@@ -127,7 +127,9 @@ class StalwartAdminClient:
 
     async def _jmap_call(self, client: httpx.AsyncClient, method_calls: list[list[Any]]) -> dict[str, Any]:
         try:
-            response = await client.post("/api", json={
+            # 结尾斜杠必须保留:上游 nginx 会把 /api 301 到 /api/,而 301 不在
+            # _should_fallback 名单里,会导致永远无法回退到 legacy_principal
+            response = await client.post("/api/", json={
                 "using": MANAGEMENT_USING,
                 "methodCalls": method_calls,
             })

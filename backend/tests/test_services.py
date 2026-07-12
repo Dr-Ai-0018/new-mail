@@ -409,13 +409,13 @@ async def test_stalwart_admin_methods(monkeypatch):
     update_password_call = next(
         call for call in fake_context.calls
         if call[0] == "POST"
-        and call[1] == "/api"
+        and call[1] == "/api/"
         and call[2]["methodCalls"][0][0] == "x:Account/set"
         and "update" in call[2]["methodCalls"][0][1]
         and "credentials" in next(iter(call[2]["methodCalls"][0][1]["update"].values()))
     )
     assert update_password_call[0] == "POST"
-    assert update_password_call[1] == "/api"
+    assert update_password_call[1] == "/api/"
     assert update_password_call[2]["methodCalls"][0][0] == "x:Account/set"
     assert update_password_call[2]["methodCalls"][0][1]["update"]["acc-1"]["credentials"] == [
         {"@type": "Password", "secret": new_password},
