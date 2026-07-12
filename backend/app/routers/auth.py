@@ -2,6 +2,7 @@
 
 import logging
 import time
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
@@ -24,10 +25,17 @@ from app.schemas.auth import (
 from app.security.crypto import encrypt
 from app.security.jwt import create_access_token, create_refresh_token, decode_token
 from app.security.password import hash_password, verify_password
-from app.security.token_store import refresh_token_exists, revoke_refresh_tokens, store_refresh_token
+from app.security.token_store import (
+    refresh_token_exists,
+    revoke_refresh_token,
+    revoke_refresh_tokens,
+    revoke_session_refresh_token,
+    store_refresh_token,
+)
 from app.services.audit import safe_log_audit
 from app.services.system_config import get_system_config_map
 from app.services.stalwart_admin import stalwart_admin
+from app.services.user_sessions import create_user_session, revoke_user_session, rotate_user_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -134,11 +142,20 @@ async def register(
             )
         raise HTTPException(status_code=500, detail="注册失败，请稍后重试")
 
-    access_token = create_access_token(user.id, user.username, user.token_version)
-    refresh_token = create_refresh_token(user.id, user.token_version)
+    session_id = uuid4().hex
+    access_token = create_access_token(user.id, user.username, user.token_version, session_id)
+    refresh_token = create_refresh_token(user.id, user.token_version, session_id)
     try:
         await store_refresh_token(user.id, refresh_token)
+        await create_user_session(
+            db,
+            session_id=session_id,
+            user_id=user.id,
+            refresh_token=refresh_token,
+            request=request,
+        )
     except Exception:
+        await revoke_refresh_token(user.id, refresh_token, fail_closed=False)
         await db.rollback()
         try:
             await db.delete(user)
@@ -223,9 +240,21 @@ async def login(
             ),
         )
 
-    access_token = create_access_token(user.id, user.username, user.token_version)
-    refresh_token = create_refresh_token(user.id, user.token_version)
-    await store_refresh_token(user.id, refresh_token)
+    session_id = uuid4().hex
+    access_token = create_access_token(user.id, user.username, user.token_version, session_id)
+    refresh_token = create_refresh_token(user.id, user.token_version, session_id)
+    try:
+        await store_refresh_token(user.id, refresh_token)
+        await create_user_session(
+            db,
+            session_id=session_id,
+            user_id=user.id,
+            refresh_token=refresh_token,
+            request=request,
+        )
+    except Exception:
+        await revoke_refresh_token(user.id, refresh_token, fail_closed=False)
+        raise
     await safe_log_audit(
         db,
         action="auth.login_success",
@@ -244,6 +273,7 @@ async def login(
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh(
     req: RefreshRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _: None = rate_limit("auth-refresh", 10, 60, fail_closed=True),
 ):
@@ -253,6 +283,7 @@ async def refresh(
             raise HTTPException(status_code=401, detail="Invalid token type")
         user_id = int(payload["sub"])
         token_version = int(payload.get("ver", 0))
+        session_id = payload.get("sid")
     except Exception:
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
@@ -266,10 +297,33 @@ async def refresh(
     if user.token_version != token_version:
         raise HTTPException(status_code=401, detail="Refresh token revoked")
 
-    await revoke_refresh_tokens(user.id)
-    access_token = create_access_token(user.id, user.username, user.token_version)
-    refresh_token = create_refresh_token(user.id, user.token_version)
-    await store_refresh_token(user.id, refresh_token)
+    new_session_id = session_id or uuid4().hex
+    access_token = create_access_token(user.id, user.username, user.token_version, new_session_id)
+    refresh_token = create_refresh_token(user.id, user.token_version, new_session_id)
+    await revoke_refresh_token(user.id, req.refresh_token)
+    try:
+        await store_refresh_token(user.id, refresh_token)
+        if session_id:
+            rotated = await rotate_user_session(
+                db,
+                session_id=session_id,
+                user_id=user.id,
+                old_refresh_token=req.refresh_token,
+                new_refresh_token=refresh_token,
+            )
+            if rotated is None:
+                raise HTTPException(status_code=401, detail="Refresh session revoked")
+        else:
+            await create_user_session(
+                db,
+                session_id=new_session_id,
+                user_id=user.id,
+                refresh_token=refresh_token,
+                request=request,
+            )
+    except Exception:
+        await revoke_refresh_token(user.id, refresh_token, fail_closed=False)
+        raise
 
     return TokenResponse(
         access_token=access_token,
@@ -292,6 +346,15 @@ async def me(request: Request, user: User = Depends(get_current_user)):
 
 
 @router.post("/logout", status_code=status.HTTP_200_OK)
-async def logout(user: User = Depends(get_current_user)):
-    await revoke_refresh_tokens(user.id)
+async def logout(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    session_id = getattr(request.state, "session_id", None)
+    if session_id:
+        await revoke_session_refresh_token(user.id, session_id)
+        await revoke_user_session(db, session_id=session_id, user_id=user.id)
+    else:
+        await revoke_refresh_tokens(user.id)
     return {"status": "ok"}

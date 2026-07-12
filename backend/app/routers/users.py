@@ -5,12 +5,14 @@ import secrets
 from pydantic import ValidationError
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.deps import get_current_user, invalidate_cached_password
 from app.middleware.rate_limit import rate_limit
 from app.models.user import User
+from app.models.user_session import UserSession
 from app.schemas.user import (
     ChangePasswordRequest,
     DeleteAccountRequest,
@@ -21,11 +23,13 @@ from app.schemas.user import (
     UserSettings,
     UserSettingsResponse,
 )
+from app.schemas.user_session import UserSessionDeleteResponse, UserSessionListResponse
 from app.security.crypto import encrypt
 from app.security.password import hash_password, verify_password
-from app.security.token_store import revoke_refresh_tokens
+from app.security.token_store import revoke_refresh_tokens, revoke_session_refresh_token
 from app.services.audit import safe_log_audit
 from app.services.stalwart_admin import stalwart_admin
+from app.services.user_sessions import revoke_user_session
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -39,6 +43,72 @@ def _merge_user_settings(existing: dict | None, updates: dict | None = None) -> 
     if updates:
         merged.update(updates)
     return UserSettings.model_validate(merged).model_dump(by_alias=True)
+
+
+@router.get("/sessions", response_model=UserSessionListResponse)
+async def list_user_sessions(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("users-sessions-list", 60, 60, scope="user"),
+):
+    current_session_id = getattr(request.state, "session_id", None)
+    sessions = (
+        await db.execute(
+            select(UserSession)
+            .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
+            .order_by(desc(UserSession.last_seen_at), desc(UserSession.created_at))
+        )
+    ).scalars().all()
+    return {
+        "sessions": [
+            {
+                "id": session.id,
+                "deviceLabel": session.device_label,
+                "ip": session.ip,
+                "createdAt": session.created_at,
+                "lastSeenAt": session.last_seen_at,
+                "isCurrent": session.id == current_session_id,
+            }
+            for session in sessions
+        ]
+    }
+
+
+@router.delete("/sessions/{session_id}", response_model=UserSessionDeleteResponse)
+async def delete_user_session(
+    session_id: str,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("users-sessions-delete", 20, 300, scope="user", fail_closed=True),
+):
+    current_session_id = getattr(request.state, "session_id", None)
+    if session_id == current_session_id:
+        raise HTTPException(status_code=400, detail="不能远程注销当前会话，请直接登出")
+    session = (
+        await db.execute(
+            select(UserSession).where(
+                UserSession.id == session_id,
+                UserSession.user_id == user.id,
+                UserSession.revoked_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    await revoke_session_refresh_token(user.id, session_id)
+    await revoke_user_session(db, session_id=session_id, user_id=user.id)
+    await safe_log_audit(
+        db,
+        action="user.session_revoke",
+        detail={"session_id": session_id},
+        user_id=user.id,
+        ip=request.client.host if request.client else None,
+        commit=True,
+    )
+    return {"status": "ok"}
 
 
 @router.get("/settings", response_model=UserSettingsResponse)
