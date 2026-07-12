@@ -38,6 +38,10 @@ const filters: { key: FilterKey; label: string }[] = [
 function setFilter(key: FilterKey) { emailStore.setFilter(key) }
 
 async function loadFolder(folder: string) {
+  if (folder === 'starred') {
+    await emailStore.selectStarred()
+    return
+  }
   const role = folderRoleMap[folder] ?? folder
   const mb = emailStore.mailboxByRole(role)
   if (mb) await emailStore.selectMailbox(mb.id)

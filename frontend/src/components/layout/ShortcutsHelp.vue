@@ -10,6 +10,19 @@ const sections = [
       { keys: ['j', '↓'], desc: 'Next email' },
       { keys: ['k', '↑'], desc: 'Previous email' },
       { keys: ['Enter', 'o'], desc: 'Open email' },
+      { keys: ['x'], desc: 'Select email' },
+      { keys: ['l'], desc: 'List drawer' },
+      { keys: ['`'], desc: 'Card view' },
+    ],
+  },
+  {
+    title: 'Go to folder',
+    shortcuts: [
+      { keys: ['g', 'i'], desc: 'Inbox' },
+      { keys: ['g', 's'], desc: 'Starred' },
+      { keys: ['g', 't'], desc: 'Sent' },
+      { keys: ['g', 'd'], desc: 'Drafts' },
+      { keys: ['g', 'a'], desc: 'Archive' },
     ],
   },
   {
@@ -28,7 +41,8 @@ const sections = [
     title: 'Global',
     shortcuts: [
       { keys: ['c'], desc: 'Compose' },
-      { keys: ['⌘K'], desc: 'Search' },
+      { keys: ['/', '⌘K'], desc: 'Search / Palette' },
+      { keys: ['⌘D'], desc: 'Toggle theme' },
       { keys: ['⌘N'], desc: 'Toggle nav' },
       { keys: ['Esc'], desc: 'Close overlay' },
       { keys: ['?'], desc: 'This help' },
@@ -78,7 +92,7 @@ const sections = [
 }
 
 .sh-panel {
-  width: 480px;
+  width: 560px;
   max-width: calc(100vw - 40px);
   max-height: calc(100vh - 80px);
   background: var(--c-bg2);
@@ -129,8 +143,8 @@ const sections = [
   padding: 16px 22px 22px;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 20px;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 28px;
 }
 
 .sh-section h3 {

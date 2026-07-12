@@ -33,12 +33,16 @@ const staticItems = computed<CmdItem[]>(() => {
 
   items.push(
     { id: 'nav-inbox', icon: 'inbox', label: 'Go to Inbox', shortcut: 'G I', group: 'Navigation', action: () => navigateTo('inbox') },
-    { id: 'nav-sent', icon: 'send', label: 'Go to Sent', shortcut: 'G S', group: 'Navigation', action: () => navigateTo('sent') },
-    { id: 'nav-drafts', icon: 'edit', label: 'Go to Drafts', group: 'Navigation', action: () => navigateTo('drafts') },
+    { id: 'nav-starred', icon: 'star', label: 'Go to Starred', shortcut: 'G S', group: 'Navigation', action: () => navigateTo('starred') },
+    { id: 'nav-sent', icon: 'send', label: 'Go to Sent', shortcut: 'G T', group: 'Navigation', action: () => navigateTo('sent') },
+    { id: 'nav-drafts', icon: 'edit', label: 'Go to Drafts', shortcut: 'G D', group: 'Navigation', action: () => navigateTo('drafts') },
+    { id: 'nav-archive', icon: 'archive', label: 'Go to Archive', shortcut: 'G A', group: 'Navigation', action: () => navigateTo('archive') },
+    { id: 'nav-junk', icon: 'alert', label: 'Go to Junk', group: 'Navigation', action: () => navigateTo('junk') },
     { id: 'nav-trash', icon: 'trash', label: 'Go to Trash', group: 'Navigation', action: () => navigateTo('trash') },
     { id: 'act-compose', icon: 'plus', label: 'Compose new email', shortcut: 'C', group: 'Actions', action: () => { close(); ui.toggleCompose() } },
     { id: 'act-theme', icon: 'moon', label: 'Toggle theme', shortcut: '⌘D', group: 'Actions', action: () => { void toggleTheme(); close() } },
     { id: 'act-nav', icon: 'grid', label: 'Switch nav mode', shortcut: '⌘N', group: 'Actions', action: () => { void toggleNavMode(); close() } },
+    { id: 'act-settings', icon: 'gear', label: 'Open Settings', group: 'Actions', action: () => { close(); router.push('/settings') } },
   )
   return items
 })
@@ -142,6 +146,10 @@ const iconPaths: Record<string, string> = {
   moon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   mail: 'M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z M22 6l-10 7L2 6',
+  star: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z',
+  archive: 'M21 8v13H3V8 M1 3h22v5H1z M10 12h4',
+  alert: 'M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
 }
 </script>
 
