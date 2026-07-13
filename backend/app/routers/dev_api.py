@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import base64
 import logging
+import time
 
-from fastapi import APIRouter, Depends, Query, Request, status
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.database import get_db
 from app.exceptions import DevApiError
 from app.models.developer import DeveloperProfile, ManagedMailbox
@@ -26,18 +25,20 @@ from app.schemas.developer import (
     ManagedMailboxCreate,
     ManagedMailboxCreateResponse,
     ManagedMailboxDeleteResponse,
-    ManagedMailboxInfo,
     ManagedMailboxListResponse,
 )
-from app.security.crypto import encrypt
 from app.services.audit import safe_log_audit
 from app.services.dev_auth import DevAuthContext, get_dev_auth_context, require_dev_scope
 from app.services.dev_rate_limit import enforce_dev_request_limit, enforce_developer_send_limit
+from app.services.dev_metrics import record_dev_request, record_dev_send
 from app.services.managed_mailbox import (
+    ManagedMailboxOperationError,
     build_managed_jmap_client,
-    invalidate_managed_mailbox_password,
+    create_managed_mailbox,
+    delete_managed_mailbox,
+    list_owned_mailboxes,
+    mailbox_info,
 )
-from app.services.stalwart_admin import stalwart_admin
 
 logger = logging.getLogger(__name__)
 
@@ -48,22 +49,45 @@ async def _dev_request_limit(
 ) -> None:
     await enforce_dev_request_limit(context, db)
 
+
+async def _dev_metrics_dependency(
+    request: Request,
+    context: DevAuthContext = Depends(get_dev_auth_context),
+):
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        yield
+    except DevApiError as exc:
+        status_code = exc.status_code
+        raise
+    except HTTPException as exc:
+        status_code = exc.status_code
+        raise
+    except Exception:
+        status_code = 500
+        raise
+    else:
+        route = request.scope.get("route")
+        status_code = getattr(route, "status_code", None) or 200
+    finally:
+        await record_dev_request(
+            context,
+            method=request.method,
+            path=request.url.path,
+            status=status_code,
+            latency_ms=(time.perf_counter() - started) * 1000,
+        )
+
 router = APIRouter(
     prefix="/api/dev/v1",
     tags=["dev-api"],
-    dependencies=[Depends(get_dev_auth_context), Depends(_dev_request_limit)],
+    dependencies=[
+        Depends(get_dev_auth_context),
+        Depends(_dev_request_limit),
+        Depends(_dev_metrics_dependency),
+    ],
 )
-
-
-def _mailbox_info(mailbox: ManagedMailbox) -> ManagedMailboxInfo:
-    return ManagedMailboxInfo(
-        id=mailbox.id,
-        address=mailbox.address,
-        localpart=mailbox.stalwart_username,
-        label=mailbox.label,
-        status=mailbox.status,
-        createdAt=mailbox.created_at,
-    )
 
 
 def _client_ip(request: Request) -> str | None:
@@ -143,15 +167,9 @@ async def list_mailboxes(
     db: AsyncSession = Depends(get_db),
 ):
     profile = await db.get(DeveloperProfile, context.profile_id)
-    mailboxes = (
-        await db.execute(
-            select(ManagedMailbox)
-            .where(ManagedMailbox.owner_user_id == context.user_id)
-            .order_by(ManagedMailbox.id)
-        )
-    ).scalars().all()
+    mailboxes = await list_owned_mailboxes(db, context.user_id)
     return ManagedMailboxListResponse(
-        mailboxes=[_mailbox_info(item) for item in mailboxes],
+        mailboxes=[mailbox_info(item) for item in mailboxes],
         quotaUsed=len(mailboxes),
         quotaLimit=profile.mailbox_quota,
     )
@@ -168,59 +186,17 @@ async def create_mailbox(
     context: DevAuthContext = Depends(require_dev_scope("mailboxes:write")),
     db: AsyncSession = Depends(get_db),
 ):
-    profile = (
-        await db.execute(
-            select(DeveloperProfile).where(DeveloperProfile.id == context.profile_id).with_for_update()
-        )
-    ).scalar_one()
-    used = (
-        await db.execute(
-            select(func.count()).select_from(ManagedMailbox).where(
-                ManagedMailbox.owner_user_id == context.user_id
-            )
-        )
-    ).scalar_one()
-    if used >= profile.mailbox_quota:
-        raise DevApiError(
-            "quota_exceeded",
-            f"Mailbox quota exhausted ({used}/{profile.mailbox_quota})",
-            403,
-        )
-
-    existing = (
-        await db.execute(select(ManagedMailbox.id).where(ManagedMailbox.stalwart_username == req.localpart))
-    ).scalar_one_or_none()
-    if existing is not None:
-        raise DevApiError("validation_error", "Mailbox localpart is already taken", 409)
-
     try:
-        app_password = await stalwart_admin.create_account(req.localpart, req.label or req.localpart)
-    except Exception:
-        logger.exception("Dev mailbox Stalwart create failed")
-        raise DevApiError("upstream_error", "Failed to create mailbox", 502)
-
-    mailbox = ManagedMailbox(
-        owner_user_id=context.user_id,
-        address=f"{req.localpart}@{settings.mail_domain}",
-        stalwart_username=req.localpart,
-        encrypted_app_password=encrypt(app_password),
-        label=req.label,
-        status="active",
-        created_via="dev_api",
-    )
-    try:
-        db.add(mailbox)
-        await db.commit()
-        await db.refresh(mailbox)
-    except Exception as exc:
-        await db.rollback()
-        try:
-            await stalwart_admin.delete_account(req.localpart)
-        except Exception:
-            logger.exception("Dev mailbox create compensation failed for %s", req.localpart)
-        if isinstance(exc, IntegrityError):
-            raise DevApiError("validation_error", "Mailbox localpart is already taken", 409)
-        raise DevApiError("upstream_error", "Failed to persist mailbox", 502)
+        mailbox = await create_managed_mailbox(
+            db,
+            owner_user_id=context.user_id,
+            profile_id=context.profile_id,
+            localpart=req.localpart,
+            label=req.label,
+            created_via="dev_api",
+        )
+    except ManagedMailboxOperationError as exc:
+        raise DevApiError(exc.code, exc.message, exc.status_code) from exc
 
     await safe_log_audit(
         db,
@@ -230,7 +206,7 @@ async def create_mailbox(
         ip=_client_ip(request),
         commit=True,
     )
-    return ManagedMailboxCreateResponse(mailbox=_mailbox_info(mailbox))
+    return ManagedMailboxCreateResponse(mailbox=mailbox_info(mailbox))
 
 
 @router.delete("/mailboxes/{mailbox_id}", response_model=ManagedMailboxDeleteResponse)
@@ -241,37 +217,11 @@ async def delete_mailbox(
     db: AsyncSession = Depends(get_db),
 ):
     mailbox = await _owned_mailbox(db, context, mailbox_id, require_active=False)
-    mailbox_db_id = mailbox.id
-    mailbox_username = mailbox.stalwart_username
-    mailbox_label = mailbox.label
     mailbox_address = mailbox.address
     try:
-        await stalwart_admin.delete_account(mailbox_username)
-    except Exception:
-        logger.exception("Dev mailbox Stalwart delete failed for %s", mailbox_username)
-        raise DevApiError("upstream_error", "Failed to delete mailbox", 502)
-
-    await db.delete(mailbox)
-    try:
-        await db.commit()
-    except Exception:
-        await db.rollback()
-        try:
-            recreated_password = await stalwart_admin.create_account(
-                mailbox_username, mailbox_label or mailbox_username
-            )
-            restored = await db.get(ManagedMailbox, mailbox_db_id)
-            if restored is not None:
-                restored.encrypted_app_password = encrypt(recreated_password)
-                await db.commit()
-            else:
-                logger.error("Mailbox row vanished during delete compensation: %s", mailbox_db_id)
-        except Exception:
-            await db.rollback()
-            logger.exception("Dev mailbox delete compensation failed for %s", mailbox_username)
-        raise DevApiError("upstream_error", "Failed to persist mailbox deletion", 502)
-
-    invalidate_managed_mailbox_password(mailbox_id)
+        await delete_managed_mailbox(db, mailbox)
+    except ManagedMailboxOperationError as exc:
+        raise DevApiError(exc.code, exc.message, exc.status_code) from exc
     await safe_log_audit(
         db,
         action="dev.mailbox_delete",
@@ -378,6 +328,7 @@ async def send_message(
         text_body=req.text_body,
         html_body=req.html_body,
     )
+    await record_dev_send(context.user_id)
     return {"status": "sent", "messageId": jmap.extract_sent_email_id(result)}
 
 

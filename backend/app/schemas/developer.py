@@ -226,3 +226,93 @@ class DevMessageBatchResponse(DeveloperBaseModel):
     success: int
     failed: int
     errors: list | dict | None = None
+
+
+class AdminDeveloperInfo(DeveloperBaseModel):
+    id: int
+    user_id: int = Field(alias="userId")
+    username: str
+    email: str
+    status: DeveloperStatus
+    mailbox_quota: int = Field(alias="mailboxQuota")
+    quota_used: int = Field(alias="quotaUsed")
+    token_count: int = Field(alias="tokenCount")
+    approved_at: datetime = Field(alias="approvedAt")
+    note: str
+
+
+class AdminDeveloperListResponse(DeveloperBaseModel):
+    developers: list[AdminDeveloperInfo]
+
+
+class AdminDeveloperUpdate(DeveloperBaseModel):
+    mailbox_quota: int | None = Field(default=None, alias="mailboxQuota", ge=1, le=1000)
+    status: DeveloperStatus | None = None
+
+    @model_validator(mode="after")
+    def require_change(self):
+        if self.mailbox_quota is None and self.status is None:
+            raise ValueError("At least one field is required")
+        return self
+
+
+class AdminDeveloperResponse(DeveloperBaseModel):
+    developer: AdminDeveloperInfo
+
+
+class AdminTokenRevokeResponse(DeveloperBaseModel):
+    status: Literal["revoked"]
+    count: int
+
+
+class AdminManagedMailboxInfo(ManagedMailboxInfo):
+    owner_user_id: int = Field(alias="ownerUserId")
+    owner_username: str = Field(alias="ownerUsername")
+
+
+class AdminManagedMailboxListResponse(DeveloperBaseModel):
+    mailboxes: list[AdminManagedMailboxInfo]
+    total: int
+
+
+class AdminManagedMailboxUpdate(DeveloperBaseModel):
+    status: DeveloperStatus
+
+
+class AdminManagedMailboxResponse(DeveloperBaseModel):
+    mailbox: AdminManagedMailboxInfo
+
+
+class DevMetricDay(DeveloperBaseModel):
+    date: str
+    api_calls: int = Field(alias="apiCalls")
+    errors: int
+    sent: int
+    error_rate: float = Field(alias="errorRate")
+
+
+class DevStatsOverviewResponse(DeveloperBaseModel):
+    api_calls: int = Field(alias="apiCalls")
+    errors: int
+    sent: int
+    error_rate: float = Field(alias="errorRate")
+    daily: list[DevMetricDay]
+
+
+class DevApiLogEntry(DeveloperBaseModel):
+    timestamp: datetime
+    method: str
+    path: str
+    status: int
+    latency_ms: float = Field(alias="latencyMs")
+    token_prefix: str = Field(alias="tokenPrefix")
+
+
+class DevApiLogsResponse(DeveloperBaseModel):
+    logs: list[DevApiLogEntry]
+
+
+class AdminStatsOverviewResponse(DevStatsOverviewResponse):
+    total_developers: int = Field(alias="totalDevelopers")
+    active_developers: int = Field(alias="activeDevelopers")
+    managed_mailboxes: int = Field(alias="managedMailboxes")

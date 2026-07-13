@@ -25,6 +25,7 @@ class DevAuthContext:
     user_id: int
     profile_id: int
     scopes: frozenset[str]
+    token_prefix: str
 
 
 def hash_api_token(token: str) -> str:
@@ -81,6 +82,7 @@ async def get_dev_auth_context(
         user_id=token.user_id,
         profile_id=profile.id,
         scopes=frozenset(token.scopes or []),
+        token_prefix=token.prefix,
     )
     request.state.dev_auth = context
     return context

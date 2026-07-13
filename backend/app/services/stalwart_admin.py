@@ -29,6 +29,7 @@ class StalwartAdminClient:
         self.base_url = settings.stalwart_url.rstrip("/")
         self.auth = (settings.stalwart_admin_user, settings.stalwart_admin_pass)
         self.mail_domain = settings.mail_domain
+        self.management_mode = settings.stalwart_management_mode
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
@@ -76,6 +77,30 @@ class StalwartAdminClient:
         legacy_call: Callable[[httpx.AsyncClient], Awaitable[T]],
     ) -> T:
         async with self._client() as client:
+            if self.management_mode == "legacy":
+                result = await legacy_call(client)
+                logger.info(
+                    "stalwart_admin %s",
+                    format_log_fields(
+                        operation=operation,
+                        path_mode="legacy_principal",
+                        configured_mode="legacy",
+                        username=username,
+                    ),
+                )
+                return result
+            if self.management_mode == "modern":
+                result = await modern_call(client)
+                logger.info(
+                    "stalwart_admin %s",
+                    format_log_fields(
+                        operation=operation,
+                        path_mode="management_jmap",
+                        configured_mode="modern",
+                        username=username,
+                    ),
+                )
+                return result
             try:
                 result = await modern_call(client)
                 logger.info(

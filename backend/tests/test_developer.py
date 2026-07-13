@@ -15,6 +15,7 @@ from app.security.jwt import create_access_token
 from app.security.password import hash_password
 from app.services.dev_auth import hash_api_token
 from app.routers import dev_api as dev_api_router
+from app.services import managed_mailbox as managed_mailbox_service
 
 
 def _headers(token: str) -> dict[str, str]:
@@ -75,8 +76,8 @@ async def test_dev_mailbox_crud_quota_reserved_names_and_audit(
     async def fake_delete(username: str) -> None:
         deleted_remote.append(username)
 
-    monkeypatch.setattr(dev_api_router.stalwart_admin, "create_account", fake_create)
-    monkeypatch.setattr(dev_api_router.stalwart_admin, "delete_account", fake_delete)
+    monkeypatch.setattr(managed_mailbox_service.stalwart_admin, "create_account", fake_create)
+    monkeypatch.setattr(managed_mailbox_service.stalwart_admin, "delete_account", fake_delete)
 
     reserved = await client.post(
         "/api/dev/v1/mailboxes",
@@ -223,8 +224,8 @@ async def test_dev_mailbox_delete_restores_remote_account_when_db_commit_fails(
             raise RuntimeError("simulated database commit failure")
         await original_commit(self)
 
-    monkeypatch.setattr(dev_api_router.stalwart_admin, "delete_account", fake_delete)
-    monkeypatch.setattr(dev_api_router.stalwart_admin, "create_account", fake_create)
+    monkeypatch.setattr(managed_mailbox_service.stalwart_admin, "delete_account", fake_delete)
+    monkeypatch.setattr(managed_mailbox_service.stalwart_admin, "create_account", fake_create)
     monkeypatch.setattr(AsyncSession, "commit", flaky_commit)
 
     response = await client.delete(

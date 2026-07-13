@@ -22,6 +22,7 @@ class AdminUserSummary(AdminBaseModel):
     display_name: str = Field(alias="displayName")
     is_active: bool = Field(alias="isActive")
     is_admin: bool = Field(alias="isAdmin")
+    is_developer: bool = Field(default=False, alias="isDeveloper")
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
 
@@ -94,6 +95,16 @@ class DashboardResponse(AdminBaseModel):
     today_registered: int = Field(alias="todayRegistered")
     total_emails_sent: int = Field(alias="totalEmailsSent")
     db_size_mb: float | None = Field(default=None, alias="dbSizeMb")
+
+
+class ServiceHealth(AdminBaseModel):
+    status: str
+    detail: str | None = None
+
+
+class AdminHealthResponse(AdminBaseModel):
+    status: str
+    services: dict[str, ServiceHealth]
 
 
 class AuditLogEntry(AdminBaseModel):
