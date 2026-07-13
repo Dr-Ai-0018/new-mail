@@ -133,10 +133,16 @@ def _new_api_token() -> str:
     return "kbm_" + "".join(secrets.choice(TOKEN_ALPHABET) for _ in range(40))
 
 
-async def _require_active_profile(db: AsyncSession, user_id: int) -> DeveloperProfile:
-    profile = (
-        await db.execute(select(DeveloperProfile).where(DeveloperProfile.user_id == user_id))
-    ).scalar_one_or_none()
+async def _require_active_profile(
+    db: AsyncSession,
+    user_id: int,
+    *,
+    lock: bool = False,
+) -> DeveloperProfile:
+    stmt = select(DeveloperProfile).where(DeveloperProfile.user_id == user_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    profile = (await db.execute(stmt)).scalar_one_or_none()
     if profile is None or profile.status != "active":
         raise HTTPException(status_code=403, detail="Active developer profile required")
     return profile
@@ -154,7 +160,8 @@ async def create_api_token(
     db: AsyncSession = Depends(get_db),
     _: None = rate_limit("developer-token-create", 10, 3600, scope="user", fail_closed=True),
 ):
-    await _require_active_profile(db, user.id)
+    # 与用户注销/管理员 suspend 串行，避免检查 active 后并发签发漏网 token。
+    await _require_active_profile(db, user.id, lock=True)
     plaintext = _new_api_token()
     now = datetime.now(timezone.utc)
     api_token = ApiToken(

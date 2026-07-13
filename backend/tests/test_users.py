@@ -1,7 +1,13 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import select
 
+from app.exceptions import StalwartError
+from app.models.audit_log import AuditLog
+from app.models.developer import ApiToken, DeveloperProfile, ManagedMailbox
+from app.security.crypto import encrypt
+from app.services.dev_auth import hash_api_token
 from app.routers import users as users_router
 
 
@@ -243,3 +249,150 @@ async def test_delete_account_disables_login(authed_client, client, user, monkey
         "password": "StrongPass1",
     })
     assert login.status_code == 403
+
+
+async def _seed_developer_resources(session_factory, user, admin_user, token_plaintext: str):
+    async with session_factory() as session:
+        profile = DeveloperProfile(
+            user_id=user.id,
+            status="active",
+            mailbox_quota=3,
+            approved_by=admin_user.id,
+            note="S17.3 cleanup",
+        )
+        token = ApiToken(
+            user_id=user.id,
+            name="S17.3",
+            token_hash=hash_api_token(token_plaintext),
+            prefix=token_plaintext[:12],
+            scopes=["mailboxes:read"],
+        )
+        mailbox = ManagedMailbox(
+            owner_user_id=user.id,
+            address="cleanup@example.com",
+            stalwart_username="cleanup",
+            encrypted_app_password=encrypt("secret"),
+            label="Cleanup",
+            status="active",
+            created_via="dev_api",
+        )
+        session.add_all([profile, token, mailbox])
+        await session.commit()
+        await session.refresh(profile)
+        await session.refresh(token)
+        await session.refresh(mailbox)
+        return profile.id, token.id, mailbox.id
+
+
+@pytest.mark.asyncio
+async def test_delete_account_suspends_developer_resources_and_revokes_tokens(
+    client,
+    access_token,
+    admin_access_token,
+    user,
+    admin_user,
+    session_factory,
+    monkeypatch,
+):
+    token_plaintext = "kbm_" + "a" * 40
+    profile_id, token_id, mailbox_id = await _seed_developer_resources(
+        session_factory,
+        user,
+        admin_user,
+        token_plaintext,
+    )
+
+    async def fake_delete_account(username: str) -> None:
+        assert username == user.stalwart_username
+
+    monkeypatch.setattr(users_router.stalwart_admin, "delete_account", fake_delete_account)
+    deleted = await client.request(
+        "DELETE",
+        "/api/v1/users/account",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"password": "StrongPass1"},
+    )
+    assert deleted.status_code == 200
+
+    rejected = await client.get(
+        "/api/dev/v1/ping",
+        headers={"Authorization": f"Bearer {token_plaintext}"},
+    )
+    assert rejected.status_code == 401
+    assert rejected.json()["error"]["code"] == "token_revoked"
+
+    async with session_factory() as session:
+        profile = await session.get(DeveloperProfile, profile_id)
+        token = await session.get(ApiToken, token_id)
+        mailbox = await session.get(ManagedMailbox, mailbox_id)
+        actions = (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.user_id == user.id,
+                    AuditLog.action.in_(["user.developer_cleanup", "user.delete_account"]),
+                )
+            )
+        ).scalars().all()
+        assert profile is not None and profile.status == "suspended"
+        assert token is not None and token.revoked_at is not None
+        assert mailbox is not None and mailbox.status == "suspended"
+        assert {entry.action for entry in actions} == {
+            "user.developer_cleanup",
+            "user.delete_account",
+        }
+        cleanup = next(entry for entry in actions if entry.action == "user.developer_cleanup")
+        assert cleanup.detail == {
+            "profile_id": profile_id,
+            "profile_status": "suspended",
+            "revoked_api_tokens": 1,
+            "suspended_managed_mailboxes": 1,
+        }
+
+    listed = await client.get(
+        "/api/v1/admin/developers",
+        headers={"Authorization": f"Bearer {admin_access_token}"},
+    )
+    developer = next(item for item in listed.json()["developers"] if item["id"] == profile_id)
+    assert developer["status"] == "suspended"
+    assert developer["tokenCount"] == 0
+
+
+@pytest.mark.asyncio
+async def test_delete_account_stalwart_failure_restores_developer_resources(
+    client,
+    access_token,
+    user,
+    admin_user,
+    session_factory,
+    monkeypatch,
+):
+    token_plaintext = "kbm_" + "b" * 40
+    profile_id, token_id, mailbox_id = await _seed_developer_resources(
+        session_factory,
+        user,
+        admin_user,
+        token_plaintext,
+    )
+
+    async def fail_delete_account(username: str) -> None:
+        raise StalwartError("delete failed")
+
+    monkeypatch.setattr(users_router.stalwart_admin, "delete_account", fail_delete_account)
+    failed = await client.request(
+        "DELETE",
+        "/api/v1/users/account",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"password": "StrongPass1"},
+    )
+    assert failed.status_code == 502
+
+    async with session_factory() as session:
+        restored_user = await session.get(type(user), user.id)
+        profile = await session.get(DeveloperProfile, profile_id)
+        token = await session.get(ApiToken, token_id)
+        mailbox = await session.get(ManagedMailbox, mailbox_id)
+        assert restored_user is not None and restored_user.is_active is True
+        assert restored_user.token_version == user.token_version
+        assert profile is not None and profile.status == "active"
+        assert token is not None and token.revoked_at is None
+        assert mailbox is not None and mailbox.status == "active"
