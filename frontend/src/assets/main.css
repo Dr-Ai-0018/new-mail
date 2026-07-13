@@ -9,7 +9,7 @@
   --bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --sidebar-w: 58px;
 
-  /* ── Space system ── */
+  /* ── Space system(4px 基准模数,所有间距从这里派生,禁止随手取值) ── */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -19,8 +19,48 @@
   --sp-8: 32px;
   --sp-10: 40px;
   --sp-12: 48px;
+  --sp-16: 64px;
+  --sp-20: 80px;
 
-  /* ── Layout widths ── */
+  /* ── Radius scale(冷静基调:小圆角为主) ── */
+  --r-1: 4px;
+  --r-2: 6px;
+  --r-3: 8px;
+  --r-4: 10px;
+  --r-5: 12px;
+  --r-round: 999px;
+
+  /* ── Motion scale(克制动效:快进快出) ── */
+  --t-fast: 0.12s;
+  --t-base: 0.2s;
+  --t-slow: 0.35s;
+
+  /* ── Panel widths(S18 空间系统) ──
+     断点约定(media query 无法用 var,组件里统一写死这三档):
+       <1024px  窄:列表/阅读单面板切换
+       1024-1679px 标准:列表 + 阅读双栏
+       ≥1680px  超宽:列表加宽,阅读切宽栏,第三栏槽位可启用 */
+  --panel-list-w: 360px;        /* 列表面板(标准) */
+  --panel-list-w-wide: 420px;   /* 列表面板(超宽屏) */
+  --panel-third-w: 320px;       /* 第三栏预留槽位(决策②:本轮只留位不启用) */
+
+  /* ── Reading measure(决策①路线 C 自适应) ── */
+  --measure-narrow: 720px;      /* 标准视口:沉浸居中栏(相对整屏视口居中,非面板剩余空间) */
+  --measure-wide: 960px;        /* 超宽视口:宽栏铺满上限,左锚定 */
+  --measure-text: 68ch;         /* 正文纯文本行宽上限(P1-3) */
+
+  /* ── Chrome dimensions(决策③保留细条) ── */
+  --chrome-top-h: 44px;         /* 系统级顶栏细条(常驻,hover 展开) */
+  --chrome-header-h: 52px;      /* 面板上下文 sticky header */
+
+  /* ── Z-index layers(chrome/content 分层规范,所有 z-index 只允许取这五档) ── */
+  --z-content: 0;               /* 内容层 */
+  --z-panel-header: 10;         /* 面板 sticky header */
+  --z-chrome: 100;              /* 系统级 chrome:顶栏/侧栏/dock */
+  --z-float: 200;               /* 浮动件:undo pill / toast */
+  --z-overlay: 300;             /* 弹层:命令面板/对话框遮罩 */
+
+  /* ── Legacy layout widths(阶段 2/3 迁移到上方新 token 后删除) ── */
   --list-w: 340px;
   --content-w: 760px;
   --content-pad-x: 48px;
