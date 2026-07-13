@@ -1,6 +1,7 @@
 """用户账户管理路由"""
 
 import secrets
+from datetime import datetime, timezone
 
 from pydantic import ValidationError
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.deps import get_current_user, invalidate_cached_password
 from app.middleware.rate_limit import rate_limit
+from app.models.developer import ApiToken, DeveloperProfile, ManagedMailbox
 from app.models.user import User
 from app.models.user_session import UserSession
 from app.schemas.user import (
@@ -224,10 +226,45 @@ async def delete_account(
     if not verify_password(req.password, user.hashed_password):
         raise HTTPException(status_code=400, detail="密码错误")
 
+    profile = (
+        await db.execute(
+            select(DeveloperProfile)
+            .where(DeveloperProfile.user_id == user.id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    active_api_tokens = (
+        await db.execute(
+            select(ApiToken)
+            .where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
+            .with_for_update()
+        )
+    ).scalars().all()
+    active_managed_mailboxes = (
+        await db.execute(
+            select(ManagedMailbox)
+            .where(
+                ManagedMailbox.owner_user_id == user.id,
+                ManagedMailbox.status != "suspended",
+            )
+            .with_for_update()
+        )
+    ).scalars().all()
+
     previous_is_active = user.is_active
     previous_token_version = user.token_version
+    previous_profile_status = profile.status if profile is not None else None
+    previous_token_revocations = [(token, token.revoked_at) for token in active_api_tokens]
+    previous_mailbox_statuses = [(mailbox, mailbox.status) for mailbox in active_managed_mailboxes]
+    revoked_at = datetime.now(timezone.utc)
     user.is_active = False
     user.token_version += 1
+    if profile is not None:
+        profile.status = "suspended"
+    for token in active_api_tokens:
+        token.revoked_at = revoked_at
+    for mailbox in active_managed_mailboxes:
+        mailbox.status = "suspended"
     await db.commit()
     await db.refresh(user)
     try:
@@ -235,15 +272,36 @@ async def delete_account(
     except Exception:
         user.is_active = previous_is_active
         user.token_version = previous_token_version
+        if profile is not None and previous_profile_status is not None:
+            profile.status = previous_profile_status
+        for token, previous_revoked_at in previous_token_revocations:
+            token.revoked_at = previous_revoked_at
+        for mailbox, previous_status in previous_mailbox_statuses:
+            mailbox.status = previous_status
         await db.commit()
         await db.refresh(user)
         raise
     invalidate_cached_password(user.id)
     await revoke_refresh_tokens(user.id, fail_closed=False)
+    developer_cleanup = {
+        "profile_id": profile.id if profile is not None else None,
+        "profile_status": profile.status if profile is not None else None,
+        "revoked_api_tokens": len(active_api_tokens),
+        "suspended_managed_mailboxes": len(active_managed_mailboxes),
+    }
+    if profile is not None or active_api_tokens or active_managed_mailboxes:
+        await safe_log_audit(
+            db,
+            action="user.developer_cleanup",
+            detail=developer_cleanup,
+            user_id=user.id,
+            ip=request.client.host if request.client else None,
+            commit=True,
+        )
     await safe_log_audit(
         db,
         action="user.delete_account",
-        detail={},
+        detail=developer_cleanup,
         user_id=user.id,
         ip=request.client.host if request.client else None,
         commit=True,
