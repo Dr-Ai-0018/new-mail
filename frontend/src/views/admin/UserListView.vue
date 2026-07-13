@@ -119,6 +119,7 @@ function formatDate(dateStr: string): string {
             <span class="ul-badge" :class="user.isAdmin ? 'admin' : 'user'">
               {{ user.isAdmin ? 'Admin' : 'User' }}
             </span>
+            <span v-if="user.isDeveloper" class="ul-badge dev">Dev</span>
           </td>
           <td class="ul-date">{{ formatDate(user.createdAt) }}</td>
           <td class="ul-actions">
@@ -329,6 +330,7 @@ function formatDate(dateStr: string): string {
 .ul-badge.inactive { background: rgba(229, 72, 77, 0.08); color: var(--c-danger); }
 .ul-badge.admin { background: var(--c-primary-soft); color: var(--c-primary-text); }
 .ul-badge.user { background: var(--c-bg3); color: var(--c-t2); }
+.ul-badge.dev { background: rgba(48, 164, 108, 0.12); color: #2f9e63; margin-left: 4px; }
 
 .ul-date {
   font-size: 12px;

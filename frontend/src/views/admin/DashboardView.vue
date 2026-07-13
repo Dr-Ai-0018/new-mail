@@ -1,20 +1,47 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAdminStore } from '@/stores/admin'
+import * as adminApi from '@/api/admin'
+import type { AdminHealth, AdminStatsOverview } from '@/api/admin'
 
 const admin = useAdminStore()
 const router = useRouter()
+const health = ref<AdminHealth | null>(null)
+const devStats = ref<AdminStatsOverview | null>(null)
 
-onMounted(() => {
+onMounted(async () => {
   admin.fetchDashboard()
   admin.fetchDevPendingCount()
+  try {
+    devStats.value = await adminApi.getAdminStats()
+  } catch {
+    devStats.value = null
+  }
+  // 健康检查会真实探测 Stalwart,放最后且失败静默
+  try {
+    health.value = await adminApi.getAdminHealth()
+  } catch {
+    health.value = null
+  }
 })
 </script>
 
 <template>
   <div class="dash">
     <h1 class="dash-title">Overview</h1>
+
+    <div v-if="health" class="dash-health">
+      <span
+        v-for="(svc, name) in health.services"
+        :key="name"
+        class="dash-health-item"
+        :class="svc.status"
+        :title="svc.detail ?? ''"
+      >
+        <span class="dash-health-dot" />{{ name }}
+      </span>
+    </div>
 
     <div
       v-if="(admin.devPendingCount ?? 0) > 0"
@@ -55,6 +82,24 @@ onMounted(() => {
         <div class="dash-card-label">Database Size</div>
         <div class="dash-card-value">{{ admin.dashboard.dbSizeMb }} MB</div>
       </div>
+      <template v-if="devStats">
+        <div class="dash-card">
+          <div class="dash-card-label">Developers</div>
+          <div class="dash-card-value">{{ devStats.activeDevelopers }}<span class="dash-card-dim">/{{ devStats.totalDevelopers }}</span></div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-label">Managed Mailboxes</div>
+          <div class="dash-card-value">{{ devStats.managedMailboxes }}</div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-label">API Calls · 7d</div>
+          <div class="dash-card-value">{{ devStats.apiCalls }}</div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-label">API Sent · 7d</div>
+          <div class="dash-card-value">{{ devStats.sent }}</div>
+        </div>
+      </template>
     </div>
 
     <div v-else class="dash-error">
@@ -77,6 +122,34 @@ onMounted(() => {
   color: var(--c-t0);
   letter-spacing: -0.4px;
   margin-bottom: 28px;
+}
+
+.dash-health {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.dash-health-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--c-t2);
+  text-transform: capitalize;
+}
+.dash-health-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c-t4);
+}
+.dash-health-item.healthy .dash-health-dot { background: #2f9e63; }
+.dash-health-item.down .dash-health-dot { background: var(--c-danger); }
+
+.dash-card-dim {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--c-t3);
 }
 
 .dash-pending {

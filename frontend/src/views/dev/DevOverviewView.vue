@@ -6,8 +6,14 @@ const tokenCount = ref<number | null>(null)
 const activeTokens = ref(0)
 const quotaUsed = ref<number | null>(null)
 const quotaLimit = ref<number | null>(null)
+const stats = ref<devApi.DevStatsOverview | null>(null)
 
 onMounted(async () => {
+  try {
+    stats.value = await devApi.getDevStats()
+  } catch {
+    stats.value = null
+  }
   try {
     const tokens = await devApi.listTokens()
     tokenCount.value = tokens.length
@@ -40,7 +46,7 @@ onMounted(async () => {
       <div class="stat-card">
         <div class="k">Mailbox quota</div>
         <div class="v">{{ quotaUsed !== null ? `${quotaUsed}/${quotaLimit}` : '—' }}</div>
-        <div class="sub">{{ quotaUsed === null ? 'console endpoint lands in S17' : 'managed mailboxes' }}</div>
+        <div class="sub">managed mailboxes</div>
       </div>
       <div class="stat-card">
         <div class="k">Active tokens</div>
@@ -49,8 +55,8 @@ onMounted(async () => {
       </div>
       <div class="stat-card">
         <div class="k">API calls · 7d</div>
-        <div class="v">—</div>
-        <div class="sub">usage stats land in S17</div>
+        <div class="v">{{ stats ? stats.apiCalls : '—' }}</div>
+        <div class="sub">{{ stats ? `${stats.sent} sent · ${(stats.errorRate * 100).toFixed(1)}% errors` : 'stats unavailable' }}</div>
       </div>
       <div class="stat-card">
         <div class="k">Send limit</div>

@@ -23,6 +23,7 @@ export interface AdminUser {
   displayName: string
   isActive: boolean
   isAdmin: boolean
+  isDeveloper: boolean
   createdAt: string
   updatedAt: string
 }
@@ -257,4 +258,32 @@ export async function updateManagedMailbox(
 
 export async function deleteManagedMailbox(id: number): Promise<{ status: 'deleted' }> {
   return api.delete(`/admin/managed-mailboxes/${id}`)
+}
+
+// ── 统计与健康(S17.1) ──
+
+export interface AdminStatsOverview {
+  apiCalls: number
+  errors: number
+  sent: number
+  errorRate: number
+  daily: Array<{ date: string; apiCalls: number; errors: number; sent: number; errorRate: number }>
+  totalDevelopers: number
+  activeDevelopers: number
+  managedMailboxes: number
+}
+
+export async function getAdminStats(): Promise<AdminStatsOverview> {
+  return api.get('/admin/stats/overview')
+}
+
+export type HealthStatus = 'healthy' | 'down'
+
+export interface AdminHealth {
+  status: 'healthy' | 'degraded'
+  services: Record<'database' | 'redis' | 'stalwart', { status: HealthStatus; detail: string | null }>
+}
+
+export async function getAdminHealth(): Promise<AdminHealth> {
+  return api.get('/admin/health')
 }
