@@ -13,6 +13,7 @@ from app.database import get_db
 from app.deps import get_admin_user, invalidate_cached_password
 from app.middleware.rate_limit import rate_limit
 from app.models.audit_log import AuditLog
+from app.models.developer import DeveloperProfile
 from app.models.system_config import SystemConfig
 from app.models.user import User
 from app.schemas.admin import (
@@ -74,6 +75,22 @@ async def _build_config_response(db: AsyncSession) -> SystemConfigResponse:
     return SystemConfigResponse(config=payload)
 
 
+async def _mark_developer_flags(db: AsyncSession, users: list[User]) -> None:
+    if not users:
+        return
+    developer_ids = set(
+        (
+            await db.execute(
+                select(DeveloperProfile.user_id).where(
+                    DeveloperProfile.user_id.in_([user.id for user in users])
+                )
+            )
+        ).scalars().all()
+    )
+    for user in users:
+        user.is_developer = user.id in developer_ids
+
+
 @router.get("/users", response_model=AdminUserListResponse)
 async def list_users(
     limit: int = Query(default=20, ge=1, le=100),
@@ -105,6 +122,7 @@ async def list_users(
 
     total = (await db.execute(total_stmt)).scalar_one()
     users = (await db.execute(list_stmt.order_by(order_clause).offset(offset).limit(limit))).scalars().all()
+    await _mark_developer_flags(db, list(users))
     return {"users": users, "total": total, "limit": limit, "offset": offset}
 
 
@@ -118,6 +136,7 @@ async def get_user_detail(
     user = await db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    await _mark_developer_flags(db, [user])
     return {"user": user}
 
 
@@ -171,6 +190,7 @@ async def update_user(
         ip=_client_ip(request),
         commit=True,
     )
+    await _mark_developer_flags(db, [user])
     return {"user": user}
 
 
@@ -202,6 +222,7 @@ async def disable_user(
         ip=_client_ip(request),
         commit=True,
     )
+    await _mark_developer_flags(db, [user])
     return {"user": user}
 
 

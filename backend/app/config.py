@@ -1,6 +1,7 @@
 """应用配置 — 从环境变量加载"""
 
 import json
+from typing import Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -38,6 +39,7 @@ class Settings(BaseSettings):
     stalwart_admin_user: str = ""
     stalwart_admin_pass: str = ""
     mail_domain: str = "example.com"
+    stalwart_management_mode: Literal["legacy", "auto", "modern"] = "legacy"
 
     # AES encryption for app-passwords
     aes_key: str = "change-me-32-byte-aes-key-here!!"  # 必须32字节

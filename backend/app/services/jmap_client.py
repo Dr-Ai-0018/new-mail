@@ -301,17 +301,22 @@ class JMAPClient:
         else:
             query_filter = None
 
+        # Stalwart 的解析器不接受 "filter": null(400 notRequest),
+        # 无过滤条件时必须整个省略 filter 字段
+        query_args: dict[str, Any] = {
+            "accountId": self._account_id,
+            "sort": [{"property": "receivedAt", "isAscending": not sort_desc}],
+            "calculateTotal": True,
+            "limit": limit,
+            "position": position,
+        }
+        if query_filter is not None:
+            query_args["filter"] = query_filter
+
         data = await self._call(
             ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
             [
-                ["Email/query", {
-                    "accountId": self._account_id,
-                    "filter": query_filter,
-                    "sort": [{"property": "receivedAt", "isAscending": not sort_desc}],
-                    "calculateTotal": True,
-                    "limit": limit,
-                    "position": position,
-                }, "0"],
+                ["Email/query", query_args, "0"],
                 ["Email/get", {
                     "accountId": self._account_id,
                     "#ids": {"resultOf": "0", "name": "Email/query", "path": "/ids"},

@@ -392,6 +392,7 @@ async def test_upload_blob_distinguishes_timeout_and_connect_errors():
 @pytest.mark.asyncio
 async def test_stalwart_admin_methods(monkeypatch):
     client = StalwartAdminClient()
+    client.management_mode = "auto"
     fake_context = FakeAdminJmapContext()
     monkeypatch.setattr(client, "_client", lambda: fake_context)
 
@@ -438,6 +439,7 @@ async def test_stalwart_admin_methods(monkeypatch):
 @pytest.mark.asyncio
 async def test_stalwart_admin_falls_back_to_legacy_for_compatibility(monkeypatch):
     client = StalwartAdminClient()
+    client.management_mode = "auto"
     fake_context = FakeAdminJmapContext()
     legacy_calls: list[tuple[str, str]] = []
 
@@ -458,8 +460,37 @@ async def test_stalwart_admin_falls_back_to_legacy_for_compatibility(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_stalwart_admin_management_mode_selects_single_path(monkeypatch):
+    client = StalwartAdminClient()
+    fake_context = FakeAdminJmapContext()
+    calls: list[str] = []
+
+    async def modern(http_client, username: str, display_name: str) -> str:
+        calls.append("modern")
+        return "modern-password"
+
+    async def legacy(http_client, username: str, display_name: str) -> str:
+        calls.append("legacy")
+        return "legacy-password"
+
+    monkeypatch.setattr(client, "_client", lambda: fake_context)
+    monkeypatch.setattr(client, "_modern_create_account", modern)
+    monkeypatch.setattr(client, "_legacy_create_account", legacy)
+
+    client.management_mode = "legacy"
+    assert await client.create_account("legacy", "Legacy") == "legacy-password"
+    assert calls == ["legacy"]
+
+    calls.clear()
+    client.management_mode = "modern"
+    assert await client.create_account("modern", "Modern") == "modern-password"
+    assert calls == ["modern"]
+
+
+@pytest.mark.asyncio
 async def test_stalwart_admin_does_not_fallback_on_non_compat_errors(monkeypatch):
     client = StalwartAdminClient()
+    client.management_mode = "auto"
     fake_context = FakeAdminJmapContext()
     legacy_used = False
 
@@ -484,6 +515,7 @@ async def test_stalwart_admin_does_not_fallback_on_non_compat_errors(monkeypatch
 @pytest.mark.asyncio
 async def test_stalwart_admin_logs_stable_fields(monkeypatch, caplog):
     client = StalwartAdminClient()
+    client.management_mode = "auto"
     fake_context = FakeAdminJmapContext()
     legacy_calls: list[tuple[str, str]] = []
 

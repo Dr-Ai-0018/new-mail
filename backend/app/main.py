@@ -12,7 +12,7 @@ from app.http import close_http_client, init_http_client
 from app.middleware.error_handler import register_exception_handlers
 from app.middleware.security_headers import register_security_headers_middleware
 from app.redis import close_redis, init_redis
-from app.routers import admin, auth, dev_api, developer, developer_admin, emails, users
+from app.routers import admin, auth, dev_api, developer, developer_admin, developer_governance, emails, users
 from app.schema_guard import ensure_database_schema
 from app.services.delayed_send import delayed_send_worker
 
@@ -56,6 +56,7 @@ app.include_router(emails.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(developer.router, prefix="/api/v1")
 app.include_router(developer_admin.router, prefix="/api/v1")
+app.include_router(developer_governance.router, prefix="/api/v1")
 app.include_router(dev_api.router)
 
 

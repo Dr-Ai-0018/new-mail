@@ -67,7 +67,42 @@ export async function revokeToken(id: number): Promise<void> {
   await api.request(`/dev/tokens/${id}`, { method: 'DELETE' })
 }
 
-// ── 子邮箱(控制台会话端点,镜像 /api/dev/v1/mailboxes 契约;后端 S17 接线) ──
+// ── 用量统计(S17.1 端点) ──
+
+export interface DevDailyStat {
+  date: string
+  apiCalls: number
+  errors: number
+  sent: number
+  errorRate: number
+}
+
+export interface DevStatsOverview {
+  apiCalls: number
+  errors: number
+  sent: number
+  errorRate: number
+  daily: DevDailyStat[]
+}
+
+export async function getDevStats(): Promise<DevStatsOverview> {
+  return api.get('/dev/stats/overview')
+}
+
+export interface DevApiLog {
+  timestamp: string
+  method: string
+  path: string
+  status: number
+  latencyMs: number
+  tokenPrefix: string
+}
+
+export async function getDevLogs(limit = 100): Promise<{ logs: DevApiLog[] }> {
+  return api.get(`/dev/stats/logs?limit=${limit}`)
+}
+
+// ── 子邮箱(控制台会话端点,镜像 /api/dev/v1/mailboxes 契约) ──
 
 export interface ManagedMailbox {
   id: number

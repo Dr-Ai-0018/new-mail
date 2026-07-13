@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.deps import get_current_user
 from app.middleware.rate_limit import rate_limit
-from app.models.developer import ApiToken, DeveloperApplication, DeveloperProfile
+from app.models.developer import ApiToken, DeveloperApplication, DeveloperProfile, ManagedMailbox
 from app.models.user import User
 from app.schemas.developer import (
     ApiTokenCreate,
@@ -23,10 +23,24 @@ from app.schemas.developer import (
     ApiTokenRevokeResponse,
     DeveloperApplicationCreate,
     DeveloperApplicationResponse,
+    DevApiLogsResponse,
+    DevStatsOverviewResponse,
+    ManagedMailboxCreate,
+    ManagedMailboxCreateResponse,
+    ManagedMailboxDeleteResponse,
+    ManagedMailboxListResponse,
 )
 from app.services.audit import safe_log_audit
 from app.services.dev_auth import hash_api_token
 from app.services.system_config import get_system_config_map
+from app.services.dev_metrics import get_dev_logs, get_dev_overview
+from app.services.managed_mailbox import (
+    ManagedMailboxOperationError,
+    create_managed_mailbox,
+    delete_managed_mailbox,
+    list_owned_mailboxes,
+    mailbox_info,
+)
 
 router = APIRouter(tags=["developer"])
 TOKEN_ALPHABET = string.ascii_letters + string.digits
@@ -128,6 +142,10 @@ async def _require_active_profile(db: AsyncSession, user_id: int) -> DeveloperPr
     return profile
 
 
+def _raise_mailbox_http_error(exc: ManagedMailboxOperationError) -> None:
+    raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
 @router.post("/dev/tokens", response_model=ApiTokenCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_api_token(
     req: ApiTokenCreate,
@@ -203,3 +221,109 @@ async def revoke_api_token(
         commit=True,
     )
     return {"status": "revoked"}
+
+
+@router.get("/dev/mailboxes", response_model=ManagedMailboxListResponse)
+async def list_console_mailboxes(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("developer-mailbox-list", 60, 60, scope="user"),
+):
+    profile = await _require_active_profile(db, user.id)
+    mailboxes = await list_owned_mailboxes(db, user.id)
+    return {
+        "mailboxes": [mailbox_info(mailbox) for mailbox in mailboxes],
+        "quotaUsed": len(mailboxes),
+        "quotaLimit": profile.mailbox_quota,
+    }
+
+
+@router.post(
+    "/dev/mailboxes",
+    response_model=ManagedMailboxCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_console_mailbox(
+    req: ManagedMailboxCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("developer-mailbox-create", 10, 3600, scope="user", fail_closed=True),
+):
+    profile = await _require_active_profile(db, user.id)
+    try:
+        mailbox = await create_managed_mailbox(
+            db,
+            owner_user_id=user.id,
+            profile_id=profile.id,
+            localpart=req.localpart,
+            label=req.label,
+            created_via="developer_console",
+        )
+    except ManagedMailboxOperationError as exc:
+        _raise_mailbox_http_error(exc)
+    await safe_log_audit(
+        db,
+        action="dev.mailbox_create",
+        detail={"mailbox_id": mailbox.id, "address": mailbox.address, "via": "console"},
+        user_id=user.id,
+        ip=_client_ip(request),
+        commit=True,
+    )
+    return {"mailbox": mailbox_info(mailbox)}
+
+
+@router.delete("/dev/mailboxes/{mailbox_id}", response_model=ManagedMailboxDeleteResponse)
+async def delete_console_mailbox(
+    mailbox_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("developer-mailbox-delete", 20, 3600, scope="user", fail_closed=True),
+):
+    await _require_active_profile(db, user.id)
+    mailbox = (
+        await db.execute(
+            select(ManagedMailbox).where(
+                ManagedMailbox.id == mailbox_id,
+                ManagedMailbox.owner_user_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if mailbox is None:
+        raise HTTPException(status_code=404, detail="Mailbox not found")
+    address = mailbox.address
+    try:
+        await delete_managed_mailbox(db, mailbox)
+    except ManagedMailboxOperationError as exc:
+        _raise_mailbox_http_error(exc)
+    await safe_log_audit(
+        db,
+        action="dev.mailbox_delete",
+        detail={"mailbox_id": mailbox_id, "address": address, "via": "console"},
+        user_id=user.id,
+        ip=_client_ip(request),
+        commit=True,
+    )
+    return {"status": "deleted"}
+
+
+@router.get("/dev/stats/overview", response_model=DevStatsOverviewResponse)
+async def get_console_stats(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("developer-stats", 60, 60, scope="user"),
+):
+    await _require_active_profile(db, user.id)
+    return await get_dev_overview(user_id=user.id)
+
+
+@router.get("/dev/stats/logs", response_model=DevApiLogsResponse)
+async def get_console_logs(
+    limit: int = 100,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = rate_limit("developer-logs", 60, 60, scope="user"),
+):
+    await _require_active_profile(db, user.id)
+    return {"logs": await get_dev_logs(user_id=user.id, limit=max(1, min(limit, 500)))}
