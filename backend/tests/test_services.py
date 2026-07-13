@@ -190,6 +190,28 @@ async def test_jmap_client_core_queries_and_thread_flow(fake_redis):
 
 
 @pytest.mark.asyncio
+async def test_jmap_query_emails_omits_filter_when_unfiltered():
+    client = JMAPClient("user", "pwd", FakeHTTP())
+    captured_query_args: dict = {}
+
+    async def fake_call(using, method_calls):
+        captured_query_args.update(method_calls[0][1])
+        return {
+            "methodResponses": [
+                ["Email/query", {"total": 0, "ids": []}, "0"],
+                ["Email/get", {"list": []}, "1"],
+            ]
+        }
+
+    client._call = fake_call
+
+    result = await client.query_emails()
+
+    assert result == {"emails": [], "total": 0}
+    assert "filter" not in captured_query_args
+
+
+@pytest.mark.asyncio
 async def test_jmap_client_send_upload_download_and_batch_helpers():
     fake_http = FakeHTTP()
     client = JMAPClient("user", "pwd", fake_http)

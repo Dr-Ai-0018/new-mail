@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
-import { nextTick } from 'vue'
 import EmailDetail from '../EmailDetail.vue'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
@@ -189,7 +188,8 @@ describe('EmailDetail', () => {
       const store = useEmailStore()
       store.selectedEmail = makeEmail({
         bodyValues: {
-          'part1': { value: '<p>Text</p><iframe src="https://evil.com"></iframe>' },
+          // about:blank 仍覆盖危险 iframe 标签清洗，同时避免 happy-dom 在销毁后继续外网导航。
+          'part1': { value: '<p>Text</p><iframe src="about:blank"></iframe>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
       }) as any

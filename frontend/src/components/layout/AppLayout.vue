@@ -39,12 +39,18 @@ const G_TARGETS: Record<string, string> = {
 function armG() {
   gPending = true
   if (gTimer) clearTimeout(gTimer)
-  gTimer = setTimeout(() => { gPending = false }, 1500)
+  gTimer = setTimeout(() => {
+    gPending = false
+    gTimer = undefined
+  }, 1500)
 }
 
 function disarmG() {
   gPending = false
-  if (gTimer) clearTimeout(gTimer)
+  if (gTimer) {
+    clearTimeout(gTimer)
+    gTimer = undefined
+  }
 }
 
 /** 判断当前焦点是否在可编辑区域（输入框/文本域/contenteditable） */
@@ -73,6 +79,8 @@ function inMailView(): boolean {
 const showMailChrome = computed(() => router.currentRoute.value.path.startsWith('/mail'))
 
 function handleKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return
+
   const meta = e.metaKey || e.ctrlKey
 
   // ── 全局快捷键（无论焦点在哪里都生效） ──
@@ -101,7 +109,7 @@ function handleKeydown(e: KeyboardEvent) {
   }
 
   // ── 以下快捷键仅在非编辑区域、无弹层时生效 ──
-  if (isEditing(e) || meta || hasOverlay()) return
+  if (isEditing(e) || meta || e.altKey || hasOverlay()) return
 
   // 单键快捷键总开关（settings.shortcutsEnabled）
   if (!shortcutsOn()) return
@@ -292,7 +300,10 @@ function getPlainBody(email: { textBody?: Array<{ partId: string }> | null; body
 }
 
 onMounted(() => document.addEventListener('keydown', handleKeydown))
-onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
+onUnmounted(() => {
+  document.removeEventListener('keydown', handleKeydown)
+  disarmG()
+})
 </script>
 
 <template>

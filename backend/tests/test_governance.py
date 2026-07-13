@@ -3,8 +3,10 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
+from app.exceptions import StalwartError
 from app.models.audit_log import AuditLog
 from app.models.developer import DeveloperProfile, ManagedMailbox
+from app.routers import dev_api as dev_api_router
 from app.routers import developer_governance as governance_router
 from app.security.crypto import encrypt
 from app.services import managed_mailbox as managed_mailbox_service
@@ -234,6 +236,9 @@ async def test_dev_metrics_admin_stats_and_health(
     client,
     access_token,
     admin_access_token,
+    session_factory,
+    user,
+    fake_jmap_client,
     monkeypatch,
 ):
     await _approve_developer(client, access_token, admin_access_token)
@@ -242,6 +247,33 @@ async def test_dev_metrics_admin_stats_and_health(
     assert ping.status_code == 200
     scope_error = await client.get("/api/dev/v1/mailboxes/999/messages", headers=_headers(token))
     assert scope_error.status_code == 403
+
+    upstream_token = await _create_dev_token(client, access_token, ["messages:read"])
+    async with session_factory() as session:
+        mailbox = ManagedMailbox(
+            owner_user_id=user.id,
+            address="metrics@example.com",
+            stalwart_username="metrics",
+            encrypted_app_password=encrypt("secret"),
+            label="Metrics",
+            status="active",
+            created_via="dev_api",
+        )
+        session.add(mailbox)
+        await session.commit()
+        await session.refresh(mailbox)
+        mailbox_id = mailbox.id
+
+    async def fail_query_emails(**kwargs):
+        raise StalwartError("upstream unavailable")
+
+    monkeypatch.setattr(fake_jmap_client, "query_emails", fail_query_emails)
+    monkeypatch.setattr(dev_api_router, "build_managed_jmap_client", lambda mailbox: fake_jmap_client)
+    upstream_error = await client.get(
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages",
+        headers=_headers(upstream_token),
+    )
+    assert upstream_error.status_code == 502
 
     overview = await client.get("/api/v1/dev/stats/overview", headers=_headers(access_token))
     assert overview.status_code == 200
@@ -252,7 +284,14 @@ async def test_dev_metrics_admin_stats_and_health(
     assert {item["path"] for item in logs.json()["logs"]} == {
         "/api/dev/v1/ping",
         "/api/dev/v1/mailboxes/999/messages",
+        f"/api/dev/v1/mailboxes/{mailbox_id}/messages",
     }
+    upstream_log = next(
+        item
+        for item in logs.json()["logs"]
+        if item["path"] == f"/api/dev/v1/mailboxes/{mailbox_id}/messages"
+    )
+    assert upstream_log["status"] == 502
 
     admin_stats = await client.get("/api/v1/admin/stats/overview", headers=_headers(admin_access_token))
     assert admin_stats.status_code == 200
