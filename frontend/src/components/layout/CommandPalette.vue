@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUiStore } from '@/stores/ui'
 import { useEmailStore } from '@/stores/email'
@@ -18,6 +18,17 @@ const focusedIndex = ref(0)
 const searchResults = ref<EmailSummary[]>([])
 const searching = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
+let searchGeneration = 0
+
+function invalidateSearch(): number {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = undefined
+  }
+  searching.value = false
+  searchGeneration += 1
+  return searchGeneration
+}
 
 interface CmdItem {
   id: string
@@ -139,52 +150,64 @@ const groupedItems = computed(() => {
 })
 
 watch(() => ui.commandPaletteOpen, (open) => {
+  invalidateSearch()
   if (open) {
     query.value = ''
     focusedIndex.value = 0
     searchResults.value = []
+    contactResults.value = []
     nextTick(() => inputRef.value?.focus())
+  } else {
+    searchResults.value = []
+    contactResults.value = []
   }
 })
 
 watch(query, () => {
   focusedIndex.value = 0
-  if (searchTimer) clearTimeout(searchTimer)
+  const generation = invalidateSearch()
   const t = term.value
   if (mode.value === 'contact') {
     searchResults.value = []
     if (t.length >= 1) {
       searching.value = true
-      searchTimer = setTimeout(() => doContactSearch(t), 300)
+      searchTimer = setTimeout(() => {
+        searchTimer = undefined
+        void doContactSearch(t, generation)
+      }, 300)
     } else {
       contactResults.value = []
-      searching.value = false
     }
   } else if (mode.value === 'mixed' && t.length >= 2) {
     contactResults.value = []
     searching.value = true
-    searchTimer = setTimeout(() => doSearch(t), 300)
+    searchTimer = setTimeout(() => {
+      searchTimer = undefined
+      void doSearch(t, generation)
+    }, 300)
   } else {
     searchResults.value = []
     contactResults.value = []
-    searching.value = false
   }
 })
 
-async function doSearch(q: string) {
+async function doSearch(q: string, generation: number) {
   try {
     const result = await emailApi.searchEmails(q, 5)
+    if (generation !== searchGeneration || !ui.commandPaletteOpen) return
     searchResults.value = result.emails
   } catch {
+    if (generation !== searchGeneration || !ui.commandPaletteOpen) return
     searchResults.value = []
   } finally {
-    searching.value = false
+    if (generation === searchGeneration) searching.value = false
   }
 }
 
-async function doContactSearch(q: string) {
+async function doContactSearch(q: string, generation: number) {
   try {
     const result = await emailApi.searchEmails(q, 20)
+    if (generation !== searchGeneration || !ui.commandPaletteOpen) return
     const ql = q.toLowerCase()
     const seen = new Map<string, ContactHit>()
     for (const e of result.emails) {
@@ -198,11 +221,14 @@ async function doContactSearch(q: string) {
     }
     contactResults.value = [...seen.values()].slice(0, 6)
   } catch {
+    if (generation !== searchGeneration || !ui.commandPaletteOpen) return
     contactResults.value = []
   } finally {
-    searching.value = false
+    if (generation === searchGeneration) searching.value = false
   }
 }
+
+onUnmounted(invalidateSearch)
 
 function close() {
   ui.commandPaletteOpen = false
@@ -271,7 +297,7 @@ const iconPaths: Record<string, string> = {
               <template v-for="(items, group) in groupedItems" :key="group">
                 <div class="cmd-g">{{ group }}</div>
                 <div
-                  v-for="(item, i) in items"
+                  v-for="item in items"
                   :key="item.id"
                   class="cmd-r"
                   :class="{ focused: allItems.indexOf(item) === focusedIndex }"

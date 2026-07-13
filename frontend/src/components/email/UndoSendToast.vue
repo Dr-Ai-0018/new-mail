@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useUndoSend, type PendingSend } from '@/composables/useUndoSend'
 
 const { t } = useI18n()
-const { pending, nowMs, cancel } = useUndoSend()
+const { pending, nowMs, cancel, dispose } = useUndoSend()
+
+onUnmounted(dispose)
 
 const items = computed(() =>
   pending.value.map((p: PendingSend) => {
