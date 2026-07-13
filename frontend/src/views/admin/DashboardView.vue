@@ -1,17 +1,30 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAdminStore } from '@/stores/admin'
 
 const admin = useAdminStore()
+const router = useRouter()
 
 onMounted(() => {
   admin.fetchDashboard()
+  admin.fetchDevPendingCount()
 })
 </script>
 
 <template>
   <div class="dash">
-    <h1 class="dash-title">Dashboard</h1>
+    <h1 class="dash-title">Overview</h1>
+
+    <div
+      v-if="(admin.devPendingCount ?? 0) > 0"
+      class="dash-pending"
+      role="button"
+      @click="router.push('/admin/approvals')"
+    >
+      <span class="dash-pending-count">{{ admin.devPendingCount }}</span>
+      developer application{{ admin.devPendingCount === 1 ? '' : 's' }} waiting for review →
+    </div>
 
     <div v-if="admin.loadingDashboard" class="dash-loading">
       <div v-for="i in 4" :key="i" class="dash-card-skeleton" />
@@ -64,6 +77,36 @@ onMounted(() => {
   color: var(--c-t0);
   letter-spacing: -0.4px;
   margin-bottom: 28px;
+}
+
+.dash-pending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--c-primary-soft);
+  border-radius: 10px;
+  background: var(--c-primary-soft);
+  color: var(--c-primary-text);
+  font-size: 13px;
+  font-weight: 540;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.dash-pending:hover { transform: translateY(-1px); }
+.dash-pending-count {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--c-primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 660;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .dash-grid {

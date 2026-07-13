@@ -148,6 +148,18 @@ export const useAdminStore = defineStore('admin', () => {
     }
   }
 
+  // ── Developer approvals badge ──
+  const devPendingCount = ref<number | null>(null)
+
+  async function fetchDevPendingCount() {
+    try {
+      const data = await adminApi.listDevApplications('pending')
+      devPendingCount.value = data.applications.length
+    } catch {
+      devPendingCount.value = null
+    }
+  }
+
   // ── Audit Logs ──
   const auditLogs = ref<AuditLog[]>([])
   const auditTotal = ref(0)
@@ -195,6 +207,8 @@ export const useAdminStore = defineStore('admin', () => {
     configError,
     fetchConfig,
     saveConfig,
+    devPendingCount,
+    fetchDevPendingCount,
     auditLogs,
     auditTotal,
     auditLoading,

@@ -88,6 +88,21 @@ const router = createRouter({
           component: () => import('@/views/admin/UserListView.vue'),
         },
         {
+          path: 'approvals',
+          name: 'admin-approvals',
+          component: () => import('@/views/admin/DevApprovalsView.vue'),
+        },
+        {
+          path: 'developers',
+          name: 'admin-developers',
+          component: () => import('@/views/admin/DevelopersView.vue'),
+        },
+        {
+          path: 'mailboxes',
+          name: 'admin-mailboxes',
+          component: () => import('@/views/admin/MailboxGovernanceView.vue'),
+        },
+        {
           path: 'config',
           name: 'admin-config',
           component: () => import('@/views/admin/SystemConfigView.vue'),

@@ -1,17 +1,27 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useAdminStore } from '@/stores/admin'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+const admin = useAdminStore()
 
 const navItems = [
-  { key: 'dashboard', label: 'Dashboard', path: '/admin' },
+  { key: 'dashboard', label: 'Overview', path: '/admin' },
   { key: 'users', label: 'Users', path: '/admin/users' },
+  { key: 'approvals', label: 'Dev Approvals', path: '/admin/approvals', badge: true },
+  { key: 'developers', label: 'Developers', path: '/admin/developers' },
+  { key: 'mailboxes', label: 'Mailboxes', path: '/admin/mailboxes' },
   { key: 'config', label: 'Config', path: '/admin/config' },
   { key: 'audit', label: 'Audit Log', path: '/admin/audit' },
 ]
+
+onMounted(() => {
+  admin.fetchDevPendingCount()
+})
 
 function isActive(item: { path: string }) {
   if (item.path === '/admin') return route.path === '/admin'
@@ -43,7 +53,11 @@ function goBack() {
           class="admin-nav-item"
           :class="{ active: isActive(item) }"
         >
-          {{ item.label }}
+          <span>{{ item.label }}</span>
+          <span
+            v-if="item.badge && (admin.devPendingCount ?? 0) > 0"
+            class="admin-nav-badge"
+          >{{ admin.devPendingCount }}</span>
         </router-link>
       </nav>
 
@@ -119,7 +133,10 @@ function goBack() {
 }
 
 .admin-nav-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 9px 14px;
   border-radius: 8px;
   font-size: 13px;
@@ -136,6 +153,21 @@ function goBack() {
   background: var(--c-primary-soft);
   color: var(--c-primary-text);
   font-weight: 540;
+}
+
+.admin-nav-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--c-primary);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 640;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .admin-spacer {

@@ -148,3 +148,113 @@ export async function getAuditLogs(params: AuditLogListParams = {}): Promise<Aud
   const query = qs.toString()
   return api.get(`/admin/audit-logs${query ? '?' + query : ''}`)
 }
+
+// ── Developer applications (审批,S14 端点已上线) ──
+
+export type DevApplicationStatus = 'pending' | 'approved' | 'rejected'
+
+export interface DeveloperApplication {
+  id: number
+  userId: number
+  reason: string
+  requestedQuota: number
+  status: DevApplicationStatus
+  reviewedBy: number | null
+  reviewedAt: string | null
+  reviewNote: string
+  createdAt: string
+}
+
+export interface DeveloperProfile {
+  id: number
+  userId: number
+  status: 'active' | 'suspended'
+  mailboxQuota: number
+  approvedBy: number
+  approvedAt: string
+  note: string
+}
+
+export async function listDevApplications(
+  status?: DevApplicationStatus,
+): Promise<{ applications: DeveloperApplication[] }> {
+  return api.get(`/admin/developer/applications${status ? '?status=' + status : ''}`)
+}
+
+export async function approveDevApplication(
+  id: number,
+  data: { quota: number; note?: string },
+): Promise<{ application: DeveloperApplication; profile: DeveloperProfile }> {
+  return api.post(`/admin/developer/applications/${id}/approve`, data)
+}
+
+export async function rejectDevApplication(
+  id: number,
+  data: { note: string },
+): Promise<{ application: DeveloperApplication; profile: null }> {
+  return api.post(`/admin/developer/applications/${id}/reject`, data)
+}
+
+// ── Developer management (治理,S17.1 契约 — 后端落地前调用会 404) ──
+
+export interface AdminDeveloper {
+  id: number
+  userId: number
+  username: string
+  email: string
+  status: 'active' | 'suspended'
+  mailboxQuota: number
+  quotaUsed: number
+  tokenCount: number
+  approvedAt: string
+  note: string
+}
+
+export async function listDevelopers(): Promise<{ developers: AdminDeveloper[] }> {
+  return api.get('/admin/developers')
+}
+
+export async function updateDeveloper(
+  id: number,
+  data: { mailboxQuota?: number; status?: 'active' | 'suspended' },
+): Promise<{ developer: AdminDeveloper }> {
+  return api.patch(`/admin/developers/${id}`, data)
+}
+
+export async function revokeDeveloperTokens(id: number): Promise<{ status: 'revoked'; count: number }> {
+  return api.post(`/admin/developers/${id}/revoke-tokens`)
+}
+
+// ── Mailbox governance (邮箱治理,S17.1 契约 — 后端落地前调用会 404) ──
+
+export interface AdminManagedMailbox {
+  id: number
+  address: string
+  localpart: string
+  label: string
+  status: 'active' | 'suspended'
+  ownerUserId: number
+  ownerUsername: string
+  createdAt: string
+}
+
+export async function listManagedMailboxes(
+  params: { owner?: number; status?: string } = {},
+): Promise<{ mailboxes: AdminManagedMailbox[]; total: number }> {
+  const qs = new URLSearchParams()
+  if (params.owner != null) qs.set('owner', String(params.owner))
+  if (params.status) qs.set('status', params.status)
+  const query = qs.toString()
+  return api.get(`/admin/managed-mailboxes${query ? '?' + query : ''}`)
+}
+
+export async function updateManagedMailbox(
+  id: number,
+  data: { status: 'active' | 'suspended' },
+): Promise<{ mailbox: AdminManagedMailbox }> {
+  return api.patch(`/admin/managed-mailboxes/${id}`, data)
+}
+
+export async function deleteManagedMailbox(id: number): Promise<{ status: 'deleted' }> {
+  return api.delete(`/admin/managed-mailboxes/${id}`)
+}
