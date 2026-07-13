@@ -6,12 +6,14 @@ import base64
 import logging
 import time
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.exceptions import DevApiError
+from app.exceptions import DevApiError, StalwartError
 from app.models.developer import DeveloperProfile, ManagedMailbox
 from app.schemas.developer import (
     DevMessageBatchRequest,
@@ -63,6 +65,13 @@ async def _dev_metrics_dependency(
         raise
     except HTTPException as exc:
         status_code = exc.status_code
+        raise
+    except RequestValidationError:
+        status_code = 422
+        raise
+    except (StalwartError, httpx.HTTPStatusError):
+        # Dev API 的全局异常契约会把邮件服务/JMAP 上游故障统一映射为 502。
+        status_code = 502
         raise
     except Exception:
         status_code = 500
