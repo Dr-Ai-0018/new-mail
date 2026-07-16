@@ -307,7 +307,7 @@ function formatDate(dateStr: string): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: var(--z-overlay, 200);
 }
 .dv-dialog {
   width: 400px;

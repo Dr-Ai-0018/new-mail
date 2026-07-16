@@ -38,7 +38,7 @@ const { toasts, dismiss } = useToast()
   top: 16px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 400;
+  z-index: var(--z-toast, 400);
   display: flex;
   flex-direction: column;
   gap: 8px;

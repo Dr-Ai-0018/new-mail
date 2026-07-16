@@ -102,7 +102,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
   right: 14px;
   display: flex;
   gap: 5px;
-  z-index: 50;
+  z-index: var(--z-chrome, 100);
 }
 
 .tc-btn {

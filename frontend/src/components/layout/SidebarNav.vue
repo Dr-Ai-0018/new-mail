@@ -153,7 +153,7 @@ function getBadge(item: { role?: string }) {
   padding: 14px 0;
   gap: 1px;
   flex-shrink: 0;
-  z-index: 36;
+  z-index: var(--z-chrome, 100);
   transition: border-color 0.2s;
 }
 :global([data-nav='sidebar'].list-open) .sidebar {

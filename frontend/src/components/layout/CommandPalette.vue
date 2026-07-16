@@ -326,7 +326,7 @@ const iconPaths: Record<string, string> = {
   inset: 0;
   background: var(--c-overlay);
   backdrop-filter: blur(6px);
-  z-index: 200;
+  z-index: var(--z-overlay, 200);
   display: flex;
   align-items: flex-start;
   justify-content: center;

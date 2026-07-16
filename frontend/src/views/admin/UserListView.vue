@@ -420,7 +420,7 @@ function formatDate(dateStr: string): string {
   inset: 0;
   background: rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(4px);
-  z-index: 300;
+  z-index: var(--z-overlay, 200);
   display: flex;
   align-items: center;
   justify-content: center;

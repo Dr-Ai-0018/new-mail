@@ -58,7 +58,7 @@ const items = computed(() =>
   bottom: 92px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 300;
+  z-index: var(--z-float, 300);
   display: flex;
   flex-direction: column;
   gap: 8px;

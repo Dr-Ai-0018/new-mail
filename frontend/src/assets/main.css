@@ -53,12 +53,13 @@
   --chrome-top-h: 44px;         /* 系统级顶栏细条(常驻,hover 展开) */
   --chrome-header-h: 52px;      /* 面板上下文 sticky header */
 
-  /* ── Z-index layers(chrome/content 分层规范,所有 z-index 只允许取这五档) ── */
-  --z-content: 0;               /* 内容层 */
-  --z-panel-header: 10;         /* 面板 sticky header */
-  --z-chrome: 100;              /* 系统级 chrome:顶栏/侧栏/dock */
-  --z-float: 200;               /* 浮动件:undo pill / toast */
-  --z-overlay: 300;             /* 弹层:命令面板/对话框遮罩 */
+  /* ── Z-index layers(跨组件浮动层的六档规范;局部堆叠上下文用字面量) ── */
+  --z-content: 0;               /* 内容底层 */
+  --z-panel-header: 10;         /* 面板 sticky header / tab-bar */
+  --z-chrome: 100;              /* 系统级 chrome:顶栏/侧栏/dock/list drawer */
+  --z-overlay: 200;             /* 弹层:命令面板/对话框/写信 modal */
+  --z-float: 300;               /* 交互浮动件:undo-send pill(需在 modal 之上可点击) */
+  --z-toast: 400;               /* 通知层:成功/错误 toast(最高) */
 
   /* ── Legacy layout widths(阶段 2/3 迁移到上方新 token 后删除) ── */
   --list-w: 340px;

@@ -106,7 +106,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown, true))
 .card-view-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 200;
+  z-index: var(--z-overlay, 200);
   background: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(20px);
   display: flex;

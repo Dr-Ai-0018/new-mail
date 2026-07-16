@@ -377,7 +377,7 @@ function formatDate(dateStr: string | null): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: var(--z-overlay, 200);
 }
 .ap-dialog {
   width: 420px;

@@ -591,11 +591,19 @@ onUnmounted(() => {
 }
 .rd-header-spacer { flex: 1; }
 
+/* 阅读区 measure(S18 决策①路线 C 自适应):
+   标准视口沉浸居中(narrow 720),超宽视口自动切宽栏(wide 960),
+   相对整屏视口居中而非面板剩余空间(舞台已全屏,margin auto 天然对齐视口) */
 .rd {
-  max-width: var(--content-w, 760px);
+  max-width: var(--measure-narrow, 720px);
   margin: 0 auto;
-  padding: var(--sp-8, 32px) var(--content-pad-x, 48px) 96px;
+  padding: var(--sp-8) var(--sp-10) var(--sp-20);
   animation: fadeIn 0.2s var(--ease);
+}
+@media (min-width: 1680px) {
+  .rd {
+    max-width: var(--measure-wide, 960px);
+  }
 }
 
 .rd-bar {

@@ -477,7 +477,7 @@ async function handleSend() {
   inset: 0;
   background: var(--c-overlay);
   backdrop-filter: blur(6px);
-  z-index: 250;
+  z-index: var(--z-overlay, 200);
   display: flex;
   align-items: flex-end;
   justify-content: center;

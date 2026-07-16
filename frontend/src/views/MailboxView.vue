@@ -553,7 +553,7 @@ function onCardSelect(tabId: string) {
   top: 0;
   bottom: 0;
   width: 12px;
-  z-index: 40;
+  z-index: var(--z-chrome, 100);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -584,7 +584,7 @@ function onCardSelect(tabId: string) {
   top: 0;
   bottom: 0;
   width: 320px;
-  z-index: 35;
+  z-index: var(--z-chrome, 100);
   background: var(--c-sidebar-bg);
   border-right: 1px solid var(--c-border);
   display: flex;
@@ -606,7 +606,7 @@ function onCardSelect(tabId: string) {
 .list-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 30;
+  z-index: calc(var(--z-chrome, 100) - 1);
 }
 .fade-enter-active { transition: opacity 0.3s; }
 .fade-leave-active { transition: opacity 0.2s; }
@@ -707,7 +707,7 @@ function onCardSelect(tabId: string) {
 /* ══════════════════════════ TAB BAR ══════════════════════════ */
 .tab-bar {
   position: relative;
-  z-index: 10;
+  z-index: var(--z-panel-header, 10);
   display: flex;
   align-items: center;
   padding: 6px 16px;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, type Component } from 'vue'
+import { computed, onMounted, onUnmounted, ref, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useEmailStore } from '@/stores/email'
@@ -115,10 +115,41 @@ function handleMouseLeave() {
 }
 
 // 事件通过模板 @mousemove / @mouseleave 绑定，无需手动挂载
+
+/* ── 滚动感知(S18 决策④剩余部分):下滚收起,上滚召回 ──
+   捕获所有滚动源(main .email-stage / detail / .list-drawer 等),
+   按同源 lastY 增量判定方向,rAF 节流避免每帧写 reactive */
+const scrollHidden = ref(false)
+const lastScrollMap = new WeakMap<Element, number>()
+let scrollRaf = 0
+
+function handleScroll(e: Event) {
+  const target = e.target as Element | Document
+  const el = target instanceof Document ? document.scrollingElement : target
+  if (!el) return
+  const cur = (el as HTMLElement).scrollTop ?? 0
+  const prev = lastScrollMap.get(el) ?? 0
+  lastScrollMap.set(el, cur)
+  const dy = cur - prev
+  if (scrollRaf) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    // 阈值:靠近顶部一律显示;下滚 >6px 收起;上滚 >6px 召回
+    if (cur < 40) { scrollHidden.value = false; return }
+    if (dy > 6) scrollHidden.value = true
+    else if (dy < -6) scrollHidden.value = false
+  })
+}
+
+onMounted(() => document.addEventListener('scroll', handleScroll, { capture: true, passive: true }))
+onUnmounted(() => {
+  document.removeEventListener('scroll', handleScroll, { capture: true } as EventListenerOptions)
+  if (scrollRaf) cancelAnimationFrame(scrollRaf)
+})
 </script>
 
 <template>
-  <div v-if="ui.navMode === 'dock'" class="dock-wrap">
+  <div v-if="ui.navMode === 'dock'" class="dock-wrap" :class="{ 'scroll-hidden': scrollHidden }">
     <div ref="dockRef" class="dock" @mousemove="handleMouseMove" @mouseleave="handleMouseLeave">
       <div
         v-for="item in navItems"
@@ -179,13 +210,23 @@ function handleMouseLeave() {
   display: flex;
   justify-content: center;
   padding-bottom: 12px;
-  z-index: 100;
+  z-index: var(--z-chrome, 100);
   pointer-events: none;
   opacity: 0.35;
-  transition: opacity 0.3s var(--ease);
+  transform: translateY(0);
+  transition:
+    opacity var(--t-slow, 0.3s) var(--ease),
+    transform var(--t-slow, 0.3s) var(--ease);
 }
 .dock-wrap:hover {
   opacity: 1;
+}
+/* 滚动收起:下滚时 dock 滑出屏幕外,上滚立即召回;
+   收起态屏蔽 hover(避免鼠标偶然靠近底部弹出,由上滚主动召回) */
+.dock-wrap.scroll-hidden {
+  opacity: 0;
+  transform: translateY(110%);
+  pointer-events: none;
 }
 
 .dock {
