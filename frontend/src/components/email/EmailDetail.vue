@@ -562,7 +562,7 @@ onUnmounted(() => {
 .rd-progress {
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: var(--z-panel-header, 10);
   height: 2px;
   background: transparent;
   pointer-events: none;
@@ -580,7 +580,7 @@ onUnmounted(() => {
 .rd-header {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: var(--z-panel-header, 10);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -751,21 +751,23 @@ onUnmounted(() => {
   color: var(--c-danger);
 }
 
+/* 阅读区骨架:标题/meta/正文全部走 基础间距 token
+   subj 撑版心宽,meta 分隔线保持,正文自身收 68ch 防超宽屏一行过长 */
 .rd-subj {
   font-size: 24px;
   font-weight: 680;
   color: var(--c-t0);
   line-height: 1.3;
   letter-spacing: -0.4px;
-  margin-bottom: 26px;
+  margin-bottom: var(--sp-6, 24px);
 }
 
 .rd-meta {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 30px;
-  padding-bottom: 24px;
+  gap: var(--sp-3, 12px);
+  margin-bottom: var(--sp-8, 32px);
+  padding-bottom: var(--sp-6, 24px);
   border-bottom: 1px solid var(--c-border);
 }
 .rd-avatar {
@@ -812,14 +814,17 @@ onUnmounted(() => {
   color: var(--c-t3);
 }
 
+/* 正文行宽收敛到 68ch(P1-3 阅读 measure),防止在宽栏档超宽视口上一行过长;
+   仍在版心内左对齐,右侧留白由 max-width 自动产生 */
 .rd-body {
+  max-width: var(--measure-text, 68ch);
   font-size: 14.5px;
   line-height: 1.85;
   color: var(--c-t1);
   font-weight: 370;
 }
 .rd-body :deep(p) {
-  margin-bottom: 18px;
+  margin-bottom: var(--sp-4, 16px);
 }
 .rd-body :deep(a) {
   color: var(--c-primary-text);
