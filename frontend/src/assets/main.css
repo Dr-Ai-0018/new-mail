@@ -215,6 +215,18 @@ body {
   scrollbar-color: var(--c-border2) transparent;
 }
 
+/* ======================== DOCK SAFE AREA (S18 F2) ======================== */
+/* Dock 模式下,主阅读舞台/列表抽屉的滚动容器必须为 Dock 预留底部安全区,
+   否则邮件正文末尾、线程末项、inline reply、load-more 会被 dock 遮挡。
+   Sidebar 模式下不消费此变量,不留无意义底部空白。
+   变量口径:--dock-safe 覆盖 dock 高度 + hover 放大冗余; env() 兼顾移动端 home 指示条。
+   使用高特异性选择器覆盖组件 scoped 样式的默认 padding-bottom。 */
+html[data-nav='dock'] .email-stage,
+html[data-nav='dock'] .list-drawer .email-list {
+  padding-bottom: calc(var(--dock-safe, 72px) + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: calc(var(--dock-safe, 72px) + env(safe-area-inset-bottom, 0px));
+}
+
 /* ======================== ANIMATIONS ======================== */
 @keyframes fadeIn {
   from { opacity: 0; }

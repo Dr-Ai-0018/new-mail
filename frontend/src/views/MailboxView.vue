@@ -7,6 +7,7 @@ import EmailList from '@/components/email/EmailList.vue'
 import EmailDetail from '@/components/email/EmailDetail.vue'
 import CardView from '@/components/email/CardView.vue'
 import { senderColor, senderColorSoft, senderHue } from '@/composables/useSenderColor'
+import { registerScrollContainer } from '@/composables/useDockScroll'
 
 const route = useRoute()
 const emailStore = useEmailStore()
@@ -52,6 +53,23 @@ onMounted(async () => {
     try { await emailStore.fetchMailboxes() } catch {}
   }
   try { await loadFolder(currentFolder.value) } catch {}
+})
+
+// ── Dock 滚动源注册(S18 F1):
+//    Dock 只监听主阅读舞台的滚动,不再全局捕获;
+//    Sidebar/list-drawer/命令面板等的滚动因此不会污染 Dock 状态。
+const emailStageRef = ref<HTMLElement | null>(null)
+let unregisterDockScroll: (() => void) | null = null
+
+onMounted(() => {
+  if (emailStageRef.value) {
+    unregisterDockScroll = registerScrollContainer(emailStageRef.value)
+  }
+})
+
+onUnmounted(() => {
+  unregisterDockScroll?.()
+  unregisterDockScroll = null
 })
 
 watch(currentFolder, (folder) => { loadFolder(folder).catch(() => undefined) })
@@ -420,7 +438,7 @@ function onCardSelect(tabId: string) {
     </div>
 
     <!-- 邮件舞台（主内容区） -->
-    <div class="email-stage" :class="{ 'has-tabs': ui.openTabs.length > 0 }">
+    <div ref="emailStageRef" class="email-stage" :class="{ 'has-tabs': ui.openTabs.length > 0 }">
       <!-- Morph 展开动画层 -->
       <Transition name="morph">
         <div v-if="morphing && morphRect" class="morph-overlay"

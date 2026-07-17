@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, type Component } from 'vue'
+import { computed, onUnmounted, ref, watch, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
+import { useDockScroll } from '@/composables/useDockScroll'
 import {
   MailOutline,
   StarOutline,
@@ -117,35 +118,30 @@ function handleMouseLeave() {
 // 事件通过模板 @mousemove / @mouseleave 绑定，无需手动挂载
 
 /* ── 滚动感知(S18 决策④剩余部分):下滚收起,上滚召回 ──
-   捕获所有滚动源(main .email-stage / detail / .list-drawer 等),
-   按同源 lastY 增量判定方向,rAF 节流避免每帧写 reactive */
-const scrollHidden = ref(false)
-const lastScrollMap = new WeakMap<Element, number>()
-let scrollRaf = 0
+   仅监听 MailboxView 注册的主阅读容器(.email-stage);
+   Sidebar/list-drawer/命令面板等的滚动都不会污染 Dock。
+   切邮件/邮箱/nav-mode/overlay 时统一 resetVisibility()。 */
+const { hidden: scrollHidden, resetVisibility } = useDockScroll()
 
-function handleScroll(e: Event) {
-  const target = e.target as Element | Document
-  const el = target instanceof Document ? document.scrollingElement : target
-  if (!el) return
-  const cur = (el as HTMLElement).scrollTop ?? 0
-  const prev = lastScrollMap.get(el) ?? 0
-  lastScrollMap.set(el, cur)
-  const dy = cur - prev
-  if (scrollRaf) return
-  scrollRaf = requestAnimationFrame(() => {
-    scrollRaf = 0
-    // 阈值:靠近顶部一律显示;下滚 >6px 收起;上滚 >6px 召回
-    if (cur < 40) { scrollHidden.value = false; return }
-    if (dy > 6) scrollHidden.value = true
-    else if (dy < -6) scrollHidden.value = false
-  })
-}
+const overlayOpen = computed(
+  () => ui.commandPaletteOpen || ui.composeOpen || ui.shortcutsHelpOpen || ui.cardViewOpen,
+)
 
-onMounted(() => document.addEventListener('scroll', handleScroll, { capture: true, passive: true }))
-onUnmounted(() => {
-  document.removeEventListener('scroll', handleScroll, { capture: true } as EventListenerOptions)
-  if (scrollRaf) cancelAnimationFrame(scrollRaf)
-})
+const resetSignal = computed(() => ({
+  navMode: ui.navMode,
+  mailboxId: emailStore.currentMailboxId,
+  starred: emailStore.isStarredView,
+  selectedId: emailStore.selectedEmail?.id ?? null,
+  listDrawer: ui.listDrawerOpen,
+  overlay: overlayOpen.value,
+  zen: ui.zenMode,
+  route: router.currentRoute.value.fullPath,
+}))
+
+watch(resetSignal, () => resetVisibility(), { deep: false })
+
+// 组件卸载时清空显隐状态(不动 activeEl,由 MailboxView 管注册/注销)
+onUnmounted(() => resetVisibility())
 </script>
 
 <template>
@@ -209,7 +205,8 @@ onUnmounted(() => {
   right: 0;
   display: flex;
   justify-content: center;
-  padding-bottom: 12px;
+  padding: 0 var(--sp-3, 12px)
+    calc(var(--sp-3, 12px) + env(safe-area-inset-bottom, 0px));
   z-index: var(--z-chrome, 100);
   pointer-events: none;
   opacity: 0.35;
@@ -235,6 +232,15 @@ onUnmounted(() => {
   gap: 3px;
   padding: 6px 10px;
   pointer-events: all;
+  /* 窄屏 clamp:不得超出 viewport,左右均预留 gutter;
+     宽屏由内容自然撑开,不超过合理上限。 */
+  max-width: calc(100vw - 2 * var(--sp-3, 12px));
+  box-sizing: border-box;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dock::-webkit-scrollbar {
+  display: none;
 }
 
 .dk {
@@ -351,5 +357,27 @@ onUnmounted(() => {
 .dk-compose:hover .dk-i {
   filter: brightness(1.1);
   box-shadow: 0 4px 16px rgba(91, 91, 214, 0.3) !important;
+}
+
+/* 窄屏收窄：390px 视口下 12 个元素 × 42px 会溢出。
+   收缩 icon/gap/separator，保证所有主要图标均完整可见、可点击。 */
+@media (max-width: 480px) {
+  .dock {
+    gap: 1px;
+    padding: 5px 6px;
+  }
+  .dk-i {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .dk-icon {
+    width: 16px;
+    height: 16px;
+  }
+  .dk-sep {
+    height: 18px;
+    margin: 0 2px;
+  }
 }
 </style>
