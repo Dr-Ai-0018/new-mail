@@ -9,6 +9,7 @@ from redis.exceptions import RedisError
 from app.deps import get_current_user
 from app.models.user import User
 from app.redis import get_redis
+from app.services.redis_rate_limit import increment_fixed_window
 from app.services.system_config import get_rate_limit_multiplier
 
 logger = logging.getLogger(__name__)
@@ -32,10 +33,8 @@ def rate_limit(
         effective_max_requests = max(1, math.ceil(max_requests * multiplier))
         key = f"rl:{key_prefix}:{key_suffix}"
         try:
-            count = await redis_client.incr(key)
-            if count == 1:
-                await redis_client.expire(key, window_seconds)
-            if count > effective_max_requests:
+            counter = await increment_fixed_window(redis_client, key, window_seconds)
+            if counter.count > effective_max_requests:
                 raise HTTPException(status_code=429, detail="请求过于频繁，请稍后重试")
         except RedisError as exc:
             logger.exception("Rate limit failed for %s", key)
