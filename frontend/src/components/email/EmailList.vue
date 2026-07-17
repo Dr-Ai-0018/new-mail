@@ -177,21 +177,22 @@ async function selectEmail(email: EmailSummary) {
 </template>
 
 <style scoped>
+/* 节奏 + 圆角 token 化(骨架级,不抠视觉细节) */
 .email-list {
   flex: 1;
   overflow-y: auto;
-  padding: 2px 6px;
+  padding: var(--sp-1, 4px) var(--sp-2, 8px);
   position: relative;
   z-index: 1;
 }
 
 .em {
-  padding: 12px 14px;
-  border-radius: 9px;
+  padding: var(--sp-3, 12px) var(--sp-4, 16px);
+  border-radius: var(--r-3, 8px);
   cursor: pointer;
   position: relative;
   margin-bottom: 1px;
-  transition: background 0.1s var(--ease), transform 0.1s var(--ease);
+  transition: background var(--t-fast, 0.12s) var(--ease), transform var(--t-fast, 0.12s) var(--ease);
 }
 .em:hover {
   background: var(--c-hover);
@@ -206,7 +207,7 @@ async function selectEmail(email: EmailSummary) {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 9px;
+  border-radius: var(--r-3, 8px);
   box-shadow: inset 0 0 0 1px var(--c-border2);
   pointer-events: none;
 }
@@ -224,14 +225,14 @@ async function selectEmail(email: EmailSummary) {
 
 .em-act {
   position: absolute;
-  right: 8px;
-  top: 8px;
+  right: var(--sp-2, 8px);
+  top: var(--sp-2, 8px);
   display: flex;
   gap: 1px;
   opacity: 0;
   transition: opacity 0.08s;
   background: var(--c-bg2);
-  border-radius: 7px;
+  border-radius: var(--r-2, 6px);
   padding: 2px;
   border: 1px solid var(--c-border);
   box-shadow: var(--c-card-shadow2);
@@ -242,7 +243,7 @@ async function selectEmail(email: EmailSummary) {
 .em-act button {
   width: 24px;
   height: 24px;
-  border-radius: 5px;
+  border-radius: var(--r-1, 4px);
   border: none;
   background: transparent;
   color: var(--c-t2);
@@ -377,15 +378,15 @@ async function selectEmail(email: EmailSummary) {
 }
 
 .load-more {
-  padding: 12px 14px;
+  padding: var(--sp-3, 12px) var(--sp-4, 16px);
   display: flex;
   justify-content: center;
 }
 .load-more-btn {
   height: 28px;
-  padding: 0 16px;
+  padding: 0 var(--sp-4, 16px);
   border: 1px solid var(--c-border);
-  border-radius: 7px;
+  border-radius: var(--r-2, 6px);
   background: var(--c-bg2);
   color: var(--c-t2);
   font-size: 11.5px;
@@ -407,12 +408,12 @@ async function selectEmail(email: EmailSummary) {
 .batch-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px 7px 12px;
+  gap: var(--sp-2, 8px);
+  padding: 7px var(--sp-3, 12px);
   background: var(--c-primary-soft);
   border: 1px solid var(--c-primary-ring);
-  border-radius: 10px;
-  margin: 4px 6px 4px;
+  border-radius: var(--r-4, 10px);
+  margin: var(--sp-1, 4px) var(--sp-2, 8px);
   position: relative;
   z-index: 2;
 }
@@ -440,7 +441,7 @@ async function selectEmail(email: EmailSummary) {
 .batch-actions button {
   width: 26px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--r-2, 6px);
   border: none;
   background: transparent;
   color: var(--c-t2);
@@ -465,7 +466,7 @@ async function selectEmail(email: EmailSummary) {
 .batch-close {
   width: 22px;
   height: 22px;
-  border-radius: 5px;
+  border-radius: var(--r-1, 4px);
   border: none;
   background: transparent;
   color: var(--c-t3);
@@ -500,7 +501,7 @@ async function selectEmail(email: EmailSummary) {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 9px;
+  border-radius: var(--r-3, 8px);
   box-shadow: inset 0 0 0 1.5px var(--c-primary-ring);
   pointer-events: none;
 }
