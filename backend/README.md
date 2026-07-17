@@ -26,6 +26,23 @@ The app expects configuration from `.env`.
 uv run pytest
 ```
 
+## Initial administrator bootstrap
+
+Public registration never grants administrator privileges, including to the
+first account or a username matching the deprecated `ADMIN_USERNAME` setting.
+After registering and verifying the intended operator account, promote it once
+from PowerShell:
+
+```powershell
+Set-Location 'C:\path\to\KB Mail\backend'
+uv run python -m scripts.bootstrap_admin --username '<existing-username>'
+```
+
+The command refuses disabled users and refuses to promote a second initial
+administrator. PostgreSQL serializes concurrent bootstrap attempts with a
+transaction-scoped advisory lock. Further administrators can be managed through
+the authenticated administration UI.
+
 ## Stalwart Integration
 
 This backend keeps a server-managed mailbox credential per user so it can access JMAP on the user's behalf without exposing raw Stalwart credentials to the frontend.

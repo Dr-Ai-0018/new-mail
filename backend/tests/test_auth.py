@@ -335,12 +335,13 @@ async def test_login_and_refresh_functions_cover_remaining_branches(session_fact
 
 
 @pytest.mark.asyncio
-async def test_register_bootstraps_first_admin_and_honors_registration_toggle(session_factory, monkeypatch):
+async def test_public_registration_never_bootstraps_admin_and_honors_toggle(session_factory, monkeypatch):
     async with session_factory() as session:
         async def fake_create_account(username: str, display_name: str) -> str:
             return "generated-app-password"
 
         monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fake_create_account)
+        monkeypatch.setattr(auth_router.settings, "admin_username", "firstadmin")
         response = await auth_router.register(
             RegisterRequest(username="firstadmin", password="StrongPass1", display_name="First Admin"),
             request=make_request("/api/v1/auth/register"),
@@ -350,7 +351,7 @@ async def test_register_bootstraps_first_admin_and_honors_registration_toggle(se
         assert response.access_token
 
         created = (await session.execute(select(User).where(User.username == "firstadmin"))).scalar_one()
-        assert created.is_admin is True
+        assert created.is_admin is False
 
         session.add(SystemConfig(key="registration_enabled", value=False, updated_by=created.id))
         await session.commit()
@@ -363,3 +364,50 @@ async def test_register_bootstraps_first_admin_and_honors_registration_toggle(se
                 _=None,
             )
         assert disabled.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_registration_token_failure_deletes_local_user_before_stalwart_cleanup(
+    session_factory,
+    monkeypatch,
+):
+    async with session_factory() as session:
+        cleanup_calls: list[str] = []
+        audit_calls: list[str] = []
+
+        async def fake_create_account(username: str, display_name: str) -> str:
+            return "generated-app-password"
+
+        async def fake_delete_account(username: str) -> None:
+            cleanup_calls.append(username)
+
+        async def fail_store_refresh_token(user_id: int, token: str) -> None:
+            raise RuntimeError("redis write failed")
+
+        async def record_audit(*args, **kwargs) -> bool:
+            audit_calls.append(kwargs["action"])
+            return True
+
+        monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fake_create_account)
+        monkeypatch.setattr(auth_router.stalwart_admin, "delete_account", fake_delete_account)
+        monkeypatch.setattr(auth_router, "store_refresh_token", fail_store_refresh_token)
+        monkeypatch.setattr(auth_router, "safe_log_audit", record_audit)
+
+        with pytest.raises(RuntimeError, match="redis write failed"):
+            await auth_router.register(
+                RegisterRequest(
+                    username="tokenfailure",
+                    password="StrongPass1",
+                    display_name="Token Failure",
+                ),
+                request=make_request("/api/v1/auth/register"),
+                db=session,
+                _=None,
+            )
+
+        remaining = (
+            await session.execute(select(User).where(User.username == "tokenfailure"))
+        ).scalar_one_or_none()
+        assert remaining is None
+        assert cleanup_calls == ["tokenfailure"]
+        assert audit_calls == []

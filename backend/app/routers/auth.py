@@ -5,7 +5,7 @@ import time
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -62,11 +62,6 @@ async def register(
         raise HTTPException(status_code=400, detail="Username already taken")
 
     email = f"{req.username}@{settings.mail_domain}"
-    first_user_count = await db.execute(select(func.count()).select_from(User))
-    is_first_user = first_user_count.scalar_one() == 0
-    is_configured_admin = bool(settings.admin_username) and req.username == settings.admin_username
-    is_bootstrap_admin = is_first_user or is_configured_admin
-
     # 在 Stalwart 创建邮箱账户
     try:
         app_password = await stalwart_admin.create_account(
@@ -104,20 +99,12 @@ async def register(
         hashed_password=hash_password(req.password),
         stalwart_username=req.username,
         encrypted_app_password=encrypt(app_password),
-        is_admin=is_bootstrap_admin,
+        is_admin=False,
     )
     try:
         db.add(user)
         await db.commit()
         await db.refresh(user)
-        await safe_log_audit(
-            db,
-            action="auth.register",
-            detail={"username": user.username, "is_admin": user.is_admin},
-            user_id=user.id,
-            ip=_client_ip(request),
-            commit=True,
-        )
     except Exception:
         await db.rollback()
         logger.exception(
@@ -157,31 +144,47 @@ async def register(
     except Exception:
         await revoke_refresh_token(user.id, refresh_token, fail_closed=False)
         await db.rollback()
+        local_user_deleted = False
         try:
             await db.delete(user)
             await db.commit()
+            local_user_deleted = True
         except Exception:
             await db.rollback()
-            logger.exception(
+            logger.critical(
                 "auth_register %s",
                 format_log_fields(
                     username=req.username,
                     failure_stage="rollback_local_user_after_token_store_failure",
+                    cleanup="stalwart_preserved_for_reconciliation",
                     ip=_client_ip(request),
                 ),
+                exc_info=True,
             )
-        try:
-            await stalwart_admin.delete_account(req.username)
-        except Exception:
-            logger.exception(
-                "auth_register %s",
-                format_log_fields(
-                    username=req.username,
-                    failure_stage="cleanup_stalwart_after_token_store_failure",
-                    ip=_client_ip(request),
-                ),
-            )
+        if local_user_deleted:
+            try:
+                await stalwart_admin.delete_account(req.username)
+            except Exception:
+                logger.critical(
+                    "auth_register %s",
+                    format_log_fields(
+                        username=req.username,
+                        failure_stage="cleanup_stalwart_after_token_store_failure",
+                        reconciliation="upstream_orphan",
+                        ip=_client_ip(request),
+                    ),
+                    exc_info=True,
+                )
         raise
+
+    await safe_log_audit(
+        db,
+        action="auth.register",
+        detail={"username": user.username, "is_admin": user.is_admin},
+        user_id=user.id,
+        ip=_client_ip(request),
+        commit=True,
+    )
 
     return TokenResponse(
         access_token=access_token,
@@ -220,25 +223,6 @@ async def login(
             commit=True,
         )
         raise HTTPException(status_code=403, detail="Account disabled")
-
-    # 如果 .env 配置了 ADMIN_USERNAME 且匹配，自动提升为管理员
-    if (
-        settings.admin_username
-        and user.username == settings.admin_username
-        and not user.is_admin
-    ):
-        # ADMIN_USERNAME 是管理员自举兜底，避免早期数据漏标导致超管被锁在后台外。
-        user.is_admin = True
-        await db.commit()
-        await db.refresh(user)
-        logger.info(
-            "auth_login %s",
-            format_log_fields(
-                username=user.username,
-                event="auto_promote_admin",
-                reason="admin_username_match",
-            ),
-        )
 
     session_id = uuid4().hex
     access_token = create_access_token(user.id, user.username, user.token_version, session_id)

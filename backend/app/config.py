@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     aes_key: str = "change-me-32-byte-aes-key-here!!"  # 必须32字节
 
     # Admin
-    admin_username: str = ""  # .env 中配置，该用户注册后自动提升为管理员
+    admin_username: str = ""  # 已弃用；公网注册/登录不再按用户名自动提权
 
     # CORS
     cors_origins: list[str] = ["http://localhost:5400", "http://localhost:5173"]
