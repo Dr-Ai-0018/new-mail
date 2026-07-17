@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from starlette.status import HTTP_429_TOO_MANY_REQUESTS
 
 from app.models.audit_log import AuditLog
+from app.models.developer import ApiToken, DeveloperProfile, ManagedMailbox
 from app.services import system_config as system_config_service
 from app.services.system_config import clear_system_config_cache, get_rate_limit_multiplier
 
@@ -64,6 +65,55 @@ async def test_admin_update_disable_and_self_protection(admin_authed_client, adm
         json={"isAdmin": False},
     )
     assert self_demote.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_admin_disable_suspends_developer_resources(
+    admin_authed_client,
+    admin_user,
+    user,
+    session_factory,
+):
+    async with session_factory() as session:
+        profile = DeveloperProfile(
+            user_id=user.id,
+            status="active",
+            mailbox_quota=5,
+            approved_by=admin_user.id,
+        )
+        token = ApiToken(
+            user_id=user.id,
+            name="admin-disable",
+            token_hash="d" * 64,
+            prefix="kbm_admin",
+            scopes=["mailboxes:read"],
+        )
+        mailbox = ManagedMailbox(
+            owner_user_id=user.id,
+            address="disabled-dev@example.com",
+            stalwart_username="disabled-dev",
+            encrypted_app_password=b"encrypted",
+            label="Disabled developer mailbox",
+            status="active",
+            created_via="api",
+        )
+        session.add_all([profile, token, mailbox])
+        await session.commit()
+        await session.refresh(profile)
+        await session.refresh(token)
+        await session.refresh(mailbox)
+        profile_id, token_id, mailbox_id = profile.id, token.id, mailbox.id
+
+    disabled = await admin_authed_client.request("DELETE", f"/api/v1/admin/users/{user.id}")
+    assert disabled.status_code == 200
+
+    async with session_factory() as session:
+        profile = await session.get(DeveloperProfile, profile_id)
+        token = await session.get(ApiToken, token_id)
+        mailbox = await session.get(ManagedMailbox, mailbox_id)
+        assert profile is not None and profile.status == "suspended"
+        assert token is not None and token.revoked_at is not None
+        assert mailbox is not None and mailbox.status == "suspended"
 
 
 @pytest.mark.asyncio

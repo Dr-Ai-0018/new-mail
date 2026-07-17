@@ -6,14 +6,14 @@ import secrets
 from datetime import datetime, time, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import asc, desc, func, or_, select
+from sqlalchemy import asc, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.deps import get_admin_user, invalidate_cached_password
 from app.middleware.rate_limit import rate_limit
 from app.models.audit_log import AuditLog
-from app.models.developer import DeveloperProfile
+from app.models.developer import ApiToken, DeveloperProfile, ManagedMailbox
 from app.models.system_config import SystemConfig
 from app.models.user import User
 from app.schemas.admin import (
@@ -51,6 +51,40 @@ USER_SORT_FIELDS = {
     "is_active": User.is_active,
     "is_admin": User.is_admin,
 }
+
+
+async def _suspend_developer_resources(db: AsyncSession, user_id: int) -> dict[str, int | str | None]:
+    """Suspend developer state when an administrator disables the owning user."""
+    profile = (
+        await db.execute(
+            select(DeveloperProfile)
+            .where(DeveloperProfile.user_id == user_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if profile is not None:
+        profile.status = "suspended"
+
+    revoked_at = datetime.now(timezone.utc)
+    token_result = await db.execute(
+        update(ApiToken)
+        .where(ApiToken.user_id == user_id, ApiToken.revoked_at.is_(None))
+        .values(revoked_at=revoked_at)
+    )
+    mailbox_result = await db.execute(
+        update(ManagedMailbox)
+        .where(
+            ManagedMailbox.owner_user_id == user_id,
+            ManagedMailbox.status != "suspended",
+        )
+        .values(status="suspended")
+    )
+    return {
+        "profile_id": profile.id if profile is not None else None,
+        "profile_status": profile.status if profile is not None else None,
+        "revoked_api_tokens": token_result.rowcount or 0,
+        "suspended_managed_mailboxes": mailbox_result.rowcount or 0,
+    }
 
 
 def _client_ip(request: Request) -> str | None:
@@ -163,10 +197,12 @@ async def update_user(
     old_display_name = user.display_name
     if "display_name" in updates:
         user.display_name = updates["display_name"]
+    developer_cleanup = None
     if "is_active" in updates:
         user.is_active = updates["is_active"]
         if updates["is_active"] is False:
             user.token_version += 1
+            developer_cleanup = await _suspend_developer_resources(db, user.id)
             invalidate_cached_password(user.id)
             await revoke_refresh_tokens(user.id, fail_closed=False)
     if "is_admin" in updates:
@@ -185,7 +221,11 @@ async def update_user(
     await safe_log_audit(
         db,
         action="admin.user_update",
-        detail={"target_user_id": user.id, "updates": req.model_dump(exclude_none=True, by_alias=True)},
+        detail={
+            "target_user_id": user.id,
+            "updates": req.model_dump(exclude_none=True, by_alias=True),
+            "developer_cleanup": developer_cleanup,
+        },
         user_id=admin.id,
         ip=_client_ip(request),
         commit=True,
@@ -210,6 +250,7 @@ async def disable_user(
 
     user.is_active = False
     user.token_version += 1
+    developer_cleanup = await _suspend_developer_resources(db, user.id)
     await db.commit()
     await db.refresh(user)
     invalidate_cached_password(user.id)
@@ -217,7 +258,7 @@ async def disable_user(
     await safe_log_audit(
         db,
         action="admin.user_disable",
-        detail={"target_user_id": user.id},
+        detail={"target_user_id": user.id, "developer_cleanup": developer_cleanup},
         user_id=admin.id,
         ip=_client_ip(request),
         commit=True,

@@ -640,3 +640,18 @@ async def test_expired_token_suspended_profile_and_user_isolation(
     suspended = await client.get("/api/dev/v1/ping", headers=_headers(second_plaintext))
     assert suspended.status_code == 401
     assert suspended.json()["error"]["code"] == "unauthorized"
+
+    async with session_factory() as session:
+        active_profile = (
+            await session.execute(
+                select(DeveloperProfile).where(DeveloperProfile.user_id == second_user.id)
+            )
+        ).scalar_one()
+        active_profile.status = "active"
+        disabled_user = await session.get(User, second_user.id)
+        disabled_user.is_active = False
+        await session.commit()
+
+    inactive_owner = await client.get("/api/dev/v1/ping", headers=_headers(second_plaintext))
+    assert inactive_owner.status_code == 401
+    assert inactive_owner.json()["error"]["code"] == "unauthorized"

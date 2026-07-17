@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.exceptions import DevApiError
 from app.models.developer import ApiToken, DeveloperProfile
+from app.models.user import User
 
 dev_bearer = HTTPBearer(auto_error=False)
 LAST_USED_WRITE_INTERVAL = timedelta(minutes=1)
@@ -43,13 +44,20 @@ async def get_dev_auth_context(
     if not plaintext.startswith("kbm_") or len(plaintext) != 44:
         raise DevApiError("unauthorized", "Invalid API token")
 
-    token = (
-        await db.execute(select(ApiToken).where(ApiToken.token_hash == hash_api_token(plaintext)))
-    ).scalar_one_or_none()
-    if token is None:
+    token_row = (
+        await db.execute(
+            select(ApiToken, User)
+            .join(User, User.id == ApiToken.user_id)
+            .where(ApiToken.token_hash == hash_api_token(plaintext))
+        )
+    ).one_or_none()
+    if token_row is None:
         raise DevApiError("unauthorized", "Invalid API token")
+    token, user = token_row
     if token.revoked_at is not None:
         raise DevApiError("token_revoked", "API token has been revoked")
+    if not user.is_active:
+        raise DevApiError("unauthorized", "Developer account is not active")
 
     now = datetime.now(timezone.utc)
     expires_at = token.expires_at
