@@ -19,17 +19,21 @@ from app.services.delayed_send import delayed_send_worker
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await ensure_database_schema()
-    await init_redis()
-    await init_http_client()
     stop_delayed_send = asyncio.Event()
-    delayed_send_task = asyncio.create_task(delayed_send_worker(stop_delayed_send))
-    yield
-    stop_delayed_send.set()
-    await delayed_send_task
-    await close_http_client()
-    await close_redis()
-    await engine.dispose()
+    delayed_send_task = None
+    try:
+        await ensure_database_schema()
+        await init_redis()
+        await init_http_client()
+        delayed_send_task = asyncio.create_task(delayed_send_worker(stop_delayed_send))
+        yield
+    finally:
+        stop_delayed_send.set()
+        if delayed_send_task is not None:
+            await delayed_send_task
+        await close_http_client()
+        await close_redis()
+        await engine.dispose()
 
 
 app = FastAPI(

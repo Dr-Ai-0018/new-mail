@@ -610,6 +610,45 @@ async def test_http_and_redis_helpers(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_redis_recovers_when_service_starts_late(monkeypatch):
+    attempts = 0
+
+    class FakeRedis:
+        def __init__(self, *, healthy: bool):
+            self.healthy = healthy
+            self.closed = False
+
+        async def ping(self):
+            if not self.healthy:
+                raise ConnectionError("not ready")
+            return True
+
+        async def aclose(self):
+            self.closed = True
+
+    def make_client(*args, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        return FakeRedis(healthy=attempts >= 2)
+
+    monkeypatch.setattr(redis_module.aioredis, "from_url", make_client)
+    monkeypatch.setattr(redis_module, "REDIS_RETRY_INITIAL_SECONDS", 0.01)
+    monkeypatch.setattr(redis_module, "REDIS_RETRY_MAX_SECONDS", 0.01)
+    monkeypatch.setattr(redis_module, "REDIS_HEALTH_INTERVAL_SECONDS", 0.01)
+
+    await redis_module.init_redis()
+    assert redis_module.get_redis() is None
+    for _ in range(20):
+        if redis_module.get_redis() is not None:
+            break
+        await asyncio.sleep(0.01)
+
+    assert redis_module.get_redis() is not None
+    assert attempts >= 2
+    await redis_module.close_redis()
+
+
+@pytest.mark.asyncio
 async def test_schema_guard_bootstrap_and_upgrade(monkeypatch):
     import app.schema_guard as schema_guard
 
