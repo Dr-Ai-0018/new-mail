@@ -5,6 +5,16 @@ import type { EmailSummary } from '@/types'
 
 const emailStore = useEmailStore()
 
+// prefers-reduced-motion 时使用瞬时滚动,避免装饰性 smooth 位移。
+function scrollBehavior(): ScrollBehavior {
+  if (typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return 'auto'
+  }
+  return 'smooth'
+}
+
 // 当 focusedIndex 变化时，自动滚动到可见区域
 watch(
   () => emailStore.focusedIndex,
@@ -12,7 +22,7 @@ watch(
     if (idx < 0) return
     await nextTick()
     const el = document.querySelector(`.em[data-idx="${idx}"]`)
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    el?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() })
   },
 )
 

@@ -221,6 +221,132 @@ body {
   scrollbar-color: var(--c-border2) transparent;
 }
 
+/* ======================== REDUCED MOTION ======================== */
+/* 契约:
+   - 关闭装饰性运动:hover 缩放/平移、drawer 滑入、morph 展开、tooltip 弹跳、
+     命令面板/写信/help 弹窗的入场动画、bubble 舞台的漂浮/呼吸、smooth scroll。
+   - 保留状态反馈:.list-spinner / spin / pulse skeleton / .rd-progress /
+     UndoSendToast 进度条 / list-loading-overlay / badge 数字变化后仍出现(去掉弹跳)。
+   - Dock scroll-hidden 保留 opacity 淡出但去掉 translateY(位移属装饰,淡出仍传达状态)。
+   - 不使用通配 !important 覆盖全站 transition,以免遮挡状态相关的可视反馈。
+   - JS 里的 hover 缩放(DockNav mousemove)和 smooth scroll(EmailList scrollIntoView)
+     由组件内 matchMedia 单独判断。 */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  /* Sidebar / dock 图标 hover 缩放 */
+  .sb-item:hover,
+  .sb-item:active,
+  .sb-compose:hover,
+  .sb-compose:active,
+  .sb-logo:hover {
+    transform: none !important;
+  }
+
+  /* MailboxView tab 按钮 hover 抬升 */
+  .tab-card-btn:hover,
+  .tab-card-btn:active {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  /* EmailDetail 顶栏按钮 hover 抬升(若存在)、rd-btn 与 rd-att-item hover 抬升 */
+  .rd-btn:hover,
+  .rd-att-item:hover {
+    transform: none !important;
+  }
+
+  /* Dock 顶部 tooltip 弹跳(保留 opacity fade,transform 归零) */
+  .dk-tip,
+  .sb-tip {
+    transform: none !important;
+    transition-property: opacity !important;
+  }
+  .dk:hover .dk-tip,
+  .sb-item:hover .sb-tip {
+    transform: none !important;
+  }
+
+  /* Dock 滚动收起:保留 opacity 淡出,去掉下移(下移属装饰) */
+  .dock-wrap {
+    transition-property: opacity !important;
+  }
+  .dock-wrap.scroll-hidden {
+    transform: none !important;
+  }
+
+  /* Vue Transition 装饰入场/离场(全部命名 transition 一律 animation:none) */
+  .drawer-enter-active,
+  .drawer-leave-active,
+  .fade-enter-active,
+  .fade-leave-active,
+  .peek-enter-active,
+  .peek-leave-active,
+  .card-view-enter-active,
+  .card-view-leave-active,
+  .detail-grow-enter-active,
+  .detail-grow-leave-active,
+  .detail-shrink-enter-active,
+  .detail-shrink-leave-active,
+  .modal-enter-active,
+  .modal-leave-active,
+  .cmd-box-enter-active,
+  .cmd-box-leave-active,
+  .k-panel-enter-active,
+  .k-panel-leave-active {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* Morph 展开层(点击气泡展开邮件的紫色圆环) */
+  .morph-overlay {
+    animation: none !important;
+    display: none !important;
+  }
+
+  /* Bubble 舞台的持续漂浮/呼吸/闪烁 —— 不承载状态,全关 */
+  .stage-ambient,
+  .email-bubble,
+  .email-bubble::before,
+  .email-bubble::after {
+    animation: none !important;
+  }
+
+  /* Badge 弹入(数字变化时的 scale bounce)—— 数字变化本身已足够传达状态 */
+  .dk-badge,
+  .sb-badge {
+    animation: none !important;
+  }
+
+  /* EmailDetail 阅读区淡入 */
+  .rd {
+    animation: none !important;
+  }
+
+  /* LoginView slideUp / RichTextEditor toolbar fade —— 装饰入场 */
+  .login-card,
+  .rte-bubble,
+  .rte-menu {
+    animation: none !important;
+  }
+
+  /* TopBar 下拉入场 */
+  .dropdown-enter-active,
+  .dropdown-leave-active,
+  .th-menu-enter-active,
+  .th-menu-leave-active {
+    animation: none !important;
+  }
+
+  /* ShortcutsHelp 入场 */
+  .sh-enter-active,
+  .sh-leave-active {
+    animation: none !important;
+  }
+}
+
 /* ======================== DOCK SAFE AREA (S18 F2) ======================== */
 /* Dock 模式下,主阅读舞台/列表抽屉的滚动容器必须为 Dock 预留底部安全区,
    否则邮件正文末尾、线程末项、inline reply、load-more 会被 dock 遮挡。

@@ -73,7 +73,16 @@ function getBadge(item: { role?: string }) {
   return undefined
 }
 
+// prefers-reduced-motion 时跳过 mac 式 hover 放大(JS 直写 inline style,CSS 覆盖不到)。
+// SSR / 老浏览器无 matchMedia 时视为不 reduce。
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
 function handleMouseMove(e: MouseEvent) {
+  if (prefersReducedMotion()) return
   const dock = dockRef.value
   if (!dock) return
   const items = dock.querySelectorAll<HTMLElement>('.dk')
