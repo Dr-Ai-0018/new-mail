@@ -306,12 +306,20 @@ body {
     display: none !important;
   }
 
-  /* Bubble 舞台的持续漂浮/呼吸/闪烁 —— 不承载状态,全关 */
+  /* Bubble 舞台的持续漂浮/呼吸/闪烁 —— 不承载状态,全关。
+     生产 CSS 中 .email-bubble 没有 ::before/::after 动画,不列(避免僵尸选择器)。
+     .bubble-stage 是舞台入场 bubbleStageIn,.bubble-unread 是 unreadPulse。 */
+  .bubble-stage,
   .stage-ambient,
   .email-bubble,
-  .email-bubble::before,
-  .email-bubble::after {
+  .bubble-unread {
     animation: none !important;
+  }
+
+  /* CardView 3D 卡片切换:关掉 perspective/translateZ/translateX/rotateY/scale
+     的过渡,Tab/方向键切卡瞬时到位。 */
+  .card-3d {
+    transition: none !important;
   }
 
   /* Badge 弹入(数字变化时的 scale bounce)—— 数字变化本身已足够传达状态 */
@@ -325,8 +333,9 @@ body {
     animation: none !important;
   }
 
-  /* LoginView slideUp / RichTextEditor toolbar fade —— 装饰入场 */
-  .login-card,
+  /* LoginView / RegisterView 卡片 slideUp,RichTextEditor toolbar fade —— 装饰入场。
+     生产选择器是 .auth-card(LoginView + RegisterView 共用),不是 .login-card。 */
+  .auth-card,
   .rte-bubble,
   .rte-menu {
     animation: none !important;

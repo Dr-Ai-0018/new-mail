@@ -36,23 +36,42 @@ const i18n = createI18n({
 })
 
 /**
- * 用可变布尔控制 prefers-reduced-motion,不真的依赖真实 media query。
- * DockNav.handleMouseMove 会调 window.matchMedia(...).matches。
+ * 用可变布尔控制 prefers-reduced-motion。除固定 matches 值外,还允许
+ * 通过 mqlChangeHandlers 收集到的 change 回调手动触发 false↔true 的转换,
+ * 用来测试 DockNav 在偏好从 false → true 切换时能否立即复位 inline scale
+ * (而非等到 mouseleave)。
  */
-function stubMatchMedia(reduce: boolean) {
+interface MotionStub {
+  set(reduce: boolean): void
+  fire(reduce: boolean): void
+}
+
+function stubMatchMedia(initial: boolean): MotionStub {
+  const state = { matches: initial }
+  const handlers = new Set<(e: MediaQueryListEvent) => void>()
   const impl = (query: string): MediaQueryList => ({
     media: query,
-    matches: query.includes('reduce') ? reduce : false,
+    get matches() { return query.includes('reduce') ? state.matches : false },
     onchange: null,
     addListener: vi.fn(),
     removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
+    addEventListener: vi.fn((_type: string, cb: (e: MediaQueryListEvent) => void) => {
+      handlers.add(cb)
+    }),
+    removeEventListener: vi.fn((_type: string, cb: (e: MediaQueryListEvent) => void) => {
+      handlers.delete(cb)
+    }),
     dispatchEvent: vi.fn(() => true),
   })
   vi.stubGlobal('matchMedia', impl)
-  // happy-dom: window.matchMedia 也要覆盖
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: impl })
+  return {
+    set(reduce: boolean) { state.matches = reduce },
+    fire(reduce: boolean) {
+      state.matches = reduce
+      handlers.forEach((h) => h({ matches: reduce } as MediaQueryListEvent))
+    },
+  }
 }
 
 async function mountDock() {
@@ -111,6 +130,38 @@ describe('DockNav respects prefers-reduced-motion', () => {
     // reduce 分支直接 return,没有写 inline style。
     expect(firstIcon.style.width).toBe('')
     expect(firstIcon.style.height).toBe('')
+    wrapper.unmount()
+  })
+
+  it('resets inline scale immediately when reduce flips false → true (no mouseleave)', async () => {
+    const motion = stubMatchMedia(false)
+    const wrapper = await mountDock()
+    const dock = wrapper.find('.dock').element as HTMLElement
+    const rect = dock.getBoundingClientRect()
+
+    // 用户 hover 到 dock 中心,inline scale 被写入
+    dock.dispatchEvent(new MouseEvent('mousemove', {
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      bubbles: true,
+    }))
+    const firstIcon = wrapper.find('.dk-i').element as HTMLElement
+    expect(parseFloat(firstIcon.style.width || '0')).toBeGreaterThan(42)
+    expect(firstIcon.style.borderRadius).not.toBe('')
+    const firstSvg = wrapper.find('.dk-icon').element as HTMLElement
+    expect(firstSvg.style.width).not.toBe('')
+
+    // 鼠标不动,系统切换到 reduce=true
+    motion.fire(true)
+    await wrapper.vm.$nextTick()
+
+    // width/height/radius/svg 尺寸都必须已被复位
+    expect(firstIcon.style.width).toBe('')
+    expect(firstIcon.style.height).toBe('')
+    expect(firstIcon.style.borderRadius).toBe('')
+    expect(firstSvg.style.width).toBe('')
+    expect(firstSvg.style.height).toBe('')
+
     wrapper.unmount()
   })
 })

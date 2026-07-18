@@ -8,6 +8,7 @@ import EmailDetail from '@/components/email/EmailDetail.vue'
 import CardView from '@/components/email/CardView.vue'
 import { senderColor, senderColorSoft, senderHue } from '@/composables/useSenderColor'
 import { registerScrollContainer } from '@/composables/useDockScroll'
+import { prefersReducedMotion } from '@/composables/useReducedMotion'
 
 const route = useRoute()
 const emailStore = useEmailStore()
@@ -190,7 +191,8 @@ const loadingQuip = ref(loadingQuips[0]!)
 function openBubbleEmail(emailId: string, el?: HTMLElement) {
   // 随机选一句
   loadingQuip.value = loadingQuips[Math.floor(Math.random() * loadingQuips.length)]!
-  if (el) {
+  const reduce = prefersReducedMotion()
+  if (el && !reduce) {
     const rect = el.getBoundingClientRect()
     const email = emailStore.emails.find(e => e.id === emailId)
     morphColor.value = getBubbleColor(email || {})
@@ -202,6 +204,10 @@ function openBubbleEmail(emailId: string, el?: HTMLElement) {
       emailStore.fetchEmailDetail(emailId)
     }, 350)
   } else {
+    // reduced-motion 或没有源元素:跳过 350ms morph 等待,不设 morphRect
+    // (避免 .morph-overlay 短暂闪现 + 挡住 loading-stage),
+    // 仅置 morphing=true 让 loading-stage 立即显示,同时同步 fetch。
+    morphRect.value = null
     morphing.value = true
     emailStore.fetchEmailDetail(emailId)
   }
@@ -218,8 +224,16 @@ watch(() => emailStore.selectedEmail, (val) => {
   }
 })
 
+// 供 __tests__ 访问 openBubbleEmail;运行时不使用。
+defineExpose({ openBubbleEmail })
+
 // 关闭邮件时反向 morph（收缩回气泡）
 function handleCloseToStage() {
+  // reduced-motion 下不执行收缩动画,直接放弃 morphReverse。
+  if (prefersReducedMotion()) {
+    morphReverse.value = false
+    return
+  }
   morphReverse.value = true
   setTimeout(() => {
     morphReverse.value = false

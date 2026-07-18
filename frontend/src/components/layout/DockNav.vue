@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch, type Component } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
 import { useDockScroll } from '@/composables/useDockScroll'
+import { prefersReducedMotion, onReducedMotionChange } from '@/composables/useReducedMotion'
 import {
   MailOutline,
   StarOutline,
@@ -73,12 +74,26 @@ function getBadge(item: { role?: string }) {
   return undefined
 }
 
-// prefers-reduced-motion 时跳过 mac 式 hover 放大(JS 直写 inline style,CSS 覆盖不到)。
-// SSR / 老浏览器无 matchMedia 时视为不 reduce。
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+// mac 式 hover 放大靠 JS 直写 inline style,CSS !important 覆盖不到。
+// prefers-reduced-motion 时跳过写入,并订阅偏好变化,false→true 立即复位
+// (哪怕鼠标停在 Dock 上不动)。
+function resetDockInlineScale() {
+  const dock = dockRef.value
+  if (!dock) return
+  const items = dock.querySelectorAll<HTMLElement>('.dk')
+  items.forEach((d) => {
+    const icon = d.querySelector<HTMLElement>('.dk-i')
+    if (icon) {
+      icon.style.width = ''
+      icon.style.height = ''
+      icon.style.borderRadius = ''
+      const svg = icon.querySelector<HTMLElement>('.dk-icon')
+      if (svg) {
+        svg.style.width = ''
+        svg.style.height = ''
+      }
+    }
+  })
 }
 
 function handleMouseMove(e: MouseEvent) {
@@ -106,23 +121,16 @@ function handleMouseMove(e: MouseEvent) {
 }
 
 function handleMouseLeave() {
-  const dock = dockRef.value
-  if (!dock) return
-  const items = dock.querySelectorAll<HTMLElement>('.dk')
-  items.forEach((d) => {
-    const icon = d.querySelector<HTMLElement>('.dk-i')
-    if (icon) {
-      icon.style.width = ''
-      icon.style.height = ''
-      icon.style.borderRadius = ''
-      const svg = icon.querySelector<HTMLElement>('.dk-icon')
-      if (svg) {
-        svg.style.width = ''
-        svg.style.height = ''
-      }
-    }
-  })
+  resetDockInlineScale()
 }
+
+// 偏好从 false → true 时立即复位 inline scale,不依赖 mouseleave。
+let motionUnsub: (() => void) | null = null
+onMounted(() => {
+  motionUnsub = onReducedMotionChange((reduce) => {
+    if (reduce) resetDockInlineScale()
+  })
+})
 
 // 事件通过模板 @mousemove / @mouseleave 绑定，无需手动挂载
 
@@ -150,7 +158,11 @@ const resetSignal = computed(() => ({
 watch(resetSignal, () => resetVisibility(), { deep: false })
 
 // 组件卸载时清空显隐状态(不动 activeEl,由 MailboxView 管注册/注销)
-onUnmounted(() => resetVisibility())
+onUnmounted(() => {
+  resetVisibility()
+  motionUnsub?.()
+  motionUnsub = null
+})
 </script>
 
 <template>
