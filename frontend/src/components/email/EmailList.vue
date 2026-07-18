@@ -306,7 +306,7 @@ async function selectEmail(email: EmailSummary) {
 }
 .em-time {
   font-size: 11px;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   margin-left: 10px;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -322,7 +322,7 @@ async function selectEmail(email: EmailSummary) {
 }
 .em-preview {
   font-size: 11.5px;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;

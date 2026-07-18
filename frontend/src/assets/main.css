@@ -87,6 +87,9 @@
   --c-t2: #6d6d7a;
   --c-t3: #a3a3af;
   --c-t4: #c8c8d0;
+  /* Readable secondary text (email/date/preview/thread/kbd/group-label):
+     WCAG AA ≥ 4.5:1 on --c-bg / --c-bg2. --c-t3 保留给图标/装饰性次要元素。 */
+  --c-t-meta: #63636e;
   --c-primary: #5b5bd6;
   --c-primary-soft: rgba(91, 91, 214, 0.07);
   --c-primary-ring: rgba(91, 91, 214, 0.12);
@@ -127,6 +130,9 @@
   --c-t2: #76768a;
   --c-t3: #4e4e60;
   --c-t4: #363648;
+  /* Readable secondary text on dark bg:
+     WCAG AA ≥ 4.5:1 on --c-bg #18181b / --c-bg2 #18181b. */
+  --c-t-meta: #9c9caf;
   --c-primary: #7c7ce0;
   --c-primary-soft: rgba(124, 124, 224, 0.1);
   --c-primary-ring: rgba(124, 124, 224, 0.16);

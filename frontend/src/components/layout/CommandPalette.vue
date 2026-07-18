@@ -394,7 +394,7 @@ const iconPaths: Record<string, string> = {
 .cmd-g {
   font-size: 10px;
   font-weight: 600;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   text-transform: uppercase;
   letter-spacing: 0.6px;
   padding: 7px 9px 3px;
@@ -428,7 +428,7 @@ const iconPaths: Record<string, string> = {
   margin-left: auto;
   font-family: var(--mono);
   font-size: 10px;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   background: var(--c-elevated);
   padding: 2px 5px;
   border-radius: 4px;

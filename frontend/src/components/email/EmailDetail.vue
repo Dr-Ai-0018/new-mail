@@ -802,16 +802,16 @@ onUnmounted(() => {
 }
 .rd-email {
   font-size: 11.5px;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
 }
 .rd-date {
   font-size: 11.5px;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   margin-left: auto;
 }
 .rd-to {
   font-size: 11.5px;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
 }
 
 /* 正文行宽收敛到 68ch(P1-3 阅读 measure),防止在宽栏档超宽视口上一行过长;
@@ -1008,13 +1008,13 @@ onUnmounted(() => {
 }
 .rd-thread-date {
   font-size: 10.5px;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   margin-left: auto;
   flex-shrink: 0;
 }
 .rd-thread-preview {
   font-size: 11.5px;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
