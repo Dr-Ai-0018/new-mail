@@ -47,14 +47,12 @@ describe('useDockScroll', () => {
 
   it('hides on scroll-down and shows on scroll-up within the registered container', () => {
     const el = makeContainer()
+    // 显式先把容器 scrollTop 摆到 100(避免 register 时基线是 0 → 首次滚 200 就 hide)
+    Object.defineProperty(el, 'scrollTop', { configurable: true, value: 100 })
     registerScrollContainer(el)
     const { hidden } = useDockScroll()
 
-    // 初始基线 100(离顶部 > TOP_ZONE 40,首次事件仅做 baseline 校准,不变 hidden)
-    fireScroll(el, 100)
-    expect(hidden.value).toBe(false)
-
-    // 下滚 100 -> 200 → hidden
+    // 下滚 100 -> 200 → hidden(相对 register 时基线的方向判定立即生效)
     fireScroll(el, 200)
     expect(hidden.value).toBe(true)
 
@@ -66,11 +64,9 @@ describe('useDockScroll', () => {
   it('ignores scroll events from other containers (Sidebar/list-drawer isolation)', () => {
     const stage = makeContainer()
     const sidebar = makeContainer()
+    Object.defineProperty(stage, 'scrollTop', { configurable: true, value: 100 })
     registerScrollContainer(stage)
     const { hidden } = useDockScroll()
-
-    // 基线
-    fireScroll(stage, 100)
     expect(hidden.value).toBe(false)
 
     // 侧栏滚动:因为不是活跃容器,DockScroll 无回调,状态不变。
@@ -81,9 +77,11 @@ describe('useDockScroll', () => {
 
   it('near top always forces visible even after a hide', () => {
     const el = makeContainer()
+    Object.defineProperty(el, 'scrollTop', { configurable: true, value: 50 })
     registerScrollContainer(el)
     const { hidden } = useDockScroll()
 
+    // 从 50 下滚到 200 → hide
     fireScroll(el, 200)
     fireScroll(el, 400)
     expect(hidden.value).toBe(true)
@@ -93,24 +91,25 @@ describe('useDockScroll', () => {
     expect(hidden.value).toBe(false)
   })
 
-  it('resetVisibility() restores dock and rebaselines against current scrollTop', () => {
+  it('resetVisibility() restores dock and rebaselines to current scrollTop', () => {
     const el = makeContainer()
+    Object.defineProperty(el, 'scrollTop', { configurable: true, value: 50 })
     registerScrollContainer(el)
     const { hidden } = useDockScroll()
 
-    fireScroll(el, 100)
+    fireScroll(el, 200)
     fireScroll(el, 400)
     expect(hidden.value).toBe(true)
 
-    // 模拟切邮件:强制回可见并重新校准
+    // 模拟切邮件:强制回可见并把基线对齐到当前 scrollTop=400
     resetVisibility()
     expect(hidden.value).toBe(false)
 
-    // 之后的第一次事件仍然是 baseline(即使当前 scrollTop=400),不会误判为大幅下滚
+    // 若停留在 400 不动(dy=0),不改变 hidden
     fireScroll(el, 400)
     expect(hidden.value).toBe(false)
 
-    // 真正的下滚才应该 hide
+    // 从新基线 400 真正下滚 → hide 立即生效(不再有"首帧只校准"的迟滞)
     fireScroll(el, 500)
     expect(hidden.value).toBe(true)
   })
@@ -118,10 +117,11 @@ describe('useDockScroll', () => {
   it('registering a new container detaches the old listener and resets baseline', () => {
     const a = makeContainer()
     const b = makeContainer()
+    Object.defineProperty(a, 'scrollTop', { configurable: true, value: 50 })
     registerScrollContainer(a)
     const { hidden } = useDockScroll()
 
-    fireScroll(a, 100)
+    fireScroll(a, 200)
     fireScroll(a, 400)
     expect(hidden.value).toBe(true)
 
@@ -136,10 +136,11 @@ describe('useDockScroll', () => {
 
   it('unregister detaches all listeners and forces visible', () => {
     const el = makeContainer()
+    Object.defineProperty(el, 'scrollTop', { configurable: true, value: 50 })
     registerScrollContainer(el)
     const { hidden } = useDockScroll()
 
-    fireScroll(el, 100)
+    fireScroll(el, 200)
     fireScroll(el, 400)
     expect(hidden.value).toBe(true)
 

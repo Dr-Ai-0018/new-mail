@@ -76,6 +76,12 @@ function fireScroll(el: HTMLElement, top: number) {
   vi.advanceTimersByTime(20)
 }
 
+/** 以给定 scrollTop 为基线注册容器,避免默认 0 造成的首次 hide 假阳性。 */
+function registerWithBaseline(el: HTMLElement, baseline: number) {
+  Object.defineProperty(el, 'scrollTop', { configurable: true, value: baseline })
+  registerScrollContainer(el)
+}
+
 describe('DockNav visibility state', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -108,14 +114,11 @@ describe('DockNav visibility state', () => {
   it('reflects hidden state driven by the registered main scroll container only', async () => {
     const { wrapper } = await mountDock()
     const stage = makeContainer()
-    registerScrollContainer(stage)
-
-    // baseline
-    fireScroll(stage, 100)
+    registerWithBaseline(stage, 100)
     await nextTick()
     expect(wrapper.find('.dock-wrap').classes()).not.toContain('scroll-hidden')
 
-    // 下滚 → hide
+    // 下滚 → hide(从基线 100 → 400,dy=300)
     fireScroll(stage, 400)
     await nextTick()
     expect(wrapper.find('.dock-wrap').classes()).toContain('scroll-hidden')
@@ -131,9 +134,7 @@ describe('DockNav visibility state', () => {
     const stage = makeContainer()
     const sidebar = makeContainer()
     const drawer = makeContainer()
-    registerScrollContainer(stage)
-
-    fireScroll(stage, 50) // baseline
+    registerWithBaseline(stage, 50)
 
     // 大幅滚动 sidebar / drawer,不影响 dock
     fireScroll(sidebar, 400)
@@ -149,10 +150,9 @@ describe('DockNav visibility state', () => {
     const { wrapper } = await mountDock()
     const emailStore = useEmailStore()
     const stage = makeContainer()
-    registerScrollContainer(stage)
+    registerWithBaseline(stage, 50)
 
-    // 隐藏
-    fireScroll(stage, 100)
+    // 从基线 50 下滚到 400 → hide
     fireScroll(stage, 400)
     await nextTick()
     expect(wrapper.find('.dock-wrap').classes()).toContain('scroll-hidden')
@@ -167,9 +167,9 @@ describe('DockNav visibility state', () => {
     const { wrapper } = await mountDock()
     const emailStore = useEmailStore()
     const stage = makeContainer()
-    registerScrollContainer(stage)
+    registerWithBaseline(stage, 50)
 
-    fireScroll(stage, 100)
+    // 从基线 50 下滚到 400 → hide
     fireScroll(stage, 400)
     await nextTick()
     expect(wrapper.find('.dock-wrap').classes()).toContain('scroll-hidden')
@@ -183,9 +183,9 @@ describe('DockNav visibility state', () => {
     const { wrapper } = await mountDock()
     const ui = useUiStore()
     const stage = makeContainer()
-    registerScrollContainer(stage)
+    registerWithBaseline(stage, 50)
 
-    fireScroll(stage, 100)
+    // 从基线 50 下滚到 400 → hide
     fireScroll(stage, 400)
     await nextTick()
     expect(wrapper.find('.dock-wrap').classes()).toContain('scroll-hidden')
@@ -199,9 +199,9 @@ describe('DockNav visibility state', () => {
     const { wrapper } = await mountDock()
     const ui = useUiStore()
     const stage = makeContainer()
-    registerScrollContainer(stage)
+    registerWithBaseline(stage, 50)
 
-    fireScroll(stage, 100)
+    // 从基线 50 下滚到 400 → hide
     fireScroll(stage, 400)
     await nextTick()
     expect(wrapper.find('.dock-wrap').classes()).toContain('scroll-hidden')
@@ -214,9 +214,9 @@ describe('DockNav visibility state', () => {
   it('does not leak listeners after unmount (unregister clears state)', async () => {
     const { wrapper } = await mountDock()
     const stage = makeContainer()
-    registerScrollContainer(stage)
+    registerWithBaseline(stage, 50)
 
-    fireScroll(stage, 100)
+    // 从基线 50 下滚到 400 → hide
     fireScroll(stage, 400)
     await nextTick()
     expect(wrapper.find('.dock-wrap').classes()).toContain('scroll-hidden')
