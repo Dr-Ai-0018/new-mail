@@ -300,6 +300,11 @@ onUnmounted(() => {
 .dk:hover:not(.disabled) .dk-i {
   box-shadow: 0 0 16px var(--c-glow);
 }
+/* 按下瞬间给 dock 图标一个轻微的按压反馈,和 hover/active 区分开;
+   disabled 项无反馈,以免误导。 */
+.dk:active:not(.disabled) .dk-i {
+  transform: scale(0.94);
+}
 .dk.disabled {
   opacity: 0.35;
   cursor: default;

@@ -637,6 +637,22 @@ onUnmounted(() => {
 .rd-btn:active {
   transform: translateY(0) scale(0.97);
 }
+/* 键盘 focus 可视化(Tab 到 Reply/Forward/Star/Delete 时) */
+.rd-btn:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+/* disabled:不承担 hover/active 误导反馈,cursor 明确 not-allowed */
+.rd-btn:disabled,
+.rd-btn:disabled:hover,
+.rd-btn:disabled:active {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  border-color: var(--c-border);
+  color: var(--c-t2);
+  box-shadow: var(--c-card-shadow);
+}
 .rd-btn svg {
   width: 13px;
   height: 13px;

@@ -409,7 +409,19 @@ const iconPaths: Record<string, string> = {
   cursor: pointer;
   transition: background 0.06s;
 }
+/* 命令面板契约:mouseenter 会把 focusedIndex 同步到光标所在行,
+   所以 :hover 与 .focused 天然同源(mouse-hover 就是键盘 focus);
+   Enter 或点击都执行同一行,不需要额外把两者拆开。 */
 .cmd-r:hover, .cmd-r.focused { background: var(--c-hover); }
+/* 键盘选中(.focused)在 :hover 之外再叠一层左侧 primary 记号,
+   让"这是即将 Enter 执行的行"和"鼠标只是路过"可分辨。 */
+.cmd-r.focused {
+  box-shadow: inset 3px 0 0 0 var(--c-primary);
+}
+/* 按下瞬间的按压反馈(点击命令即执行,只需要极短反馈) */
+.cmd-r:active {
+  background: var(--c-active);
+}
 .cmd-r svg {
   color: var(--c-t3);
   width: 15px;

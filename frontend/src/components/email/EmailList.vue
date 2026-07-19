@@ -243,7 +243,8 @@ async function selectEmail(email: EmailSummary) {
   border: 1px solid var(--c-border);
   box-shadow: var(--c-card-shadow2);
 }
-.em:hover .em-act {
+.em:hover .em-act,
+.em:focus-within .em-act {
   opacity: 1;
 }
 .em-act button {
@@ -265,6 +266,13 @@ async function selectEmail(email: EmailSummary) {
 }
 .em-act button:active {
   transform: scale(0.88);
+}
+/* 键盘 focus 可视化(Tab 到列表末尾行内操作按钮) */
+.em-act button:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 1px;
+  background: var(--c-hover);
+  color: var(--c-t0);
 }
 .em-act button svg {
   width: 12px;
