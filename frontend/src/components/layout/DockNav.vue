@@ -131,10 +131,15 @@ function handleMouseLeave() {
 }
 
 // Enter / Space:在 role=button 的 div 上补齐标准键盘语义(与 click 同源触发)。
-// disabled 项由 handleNav 内部已守卫,这里再拦一次避免 default 行为(Space 会滚动页面)。
+// - preventDefault:阻止 Space 滚动页面。
+// - stopPropagation:阻止事件冒到 document,避免被 AppLayout 全局 keydown
+//   同一次 Enter 再次识别为"打开聚焦邮件"(emailStore.openFocused()),否则
+//   "切收件箱同时开/标已读邮件"这种双重触发就会出现。disabled 项亦拦截,
+//   避免 disabled Enter 仍打到全局 handler。
 function handleDkKey(e: KeyboardEvent, item: { key: string; role?: string; disabled?: boolean }) {
   if (e.key !== 'Enter' && e.key !== ' ') return
   e.preventDefault()
+  e.stopPropagation()
   if (item.disabled) return
   handleNav(item)
 }
@@ -247,8 +252,8 @@ onUnmounted(() => {
         tabindex="0"
         :aria-label="t('nav.compose')"
         @click="ui.toggleCompose()"
-        @keydown.enter.prevent="ui.toggleCompose()"
-        @keydown.space.prevent="ui.toggleCompose()"
+        @keydown.enter.stop.prevent="ui.toggleCompose()"
+        @keydown.space.stop.prevent="ui.toggleCompose()"
       >
         <div class="dk-tip">{{ t('nav.compose') }}</div>
         <div class="dk-i">
