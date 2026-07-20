@@ -852,21 +852,24 @@ onUnmounted(() => {
 }
 
 /* 附件区域 */
+/* 附件卡 token 收敛。
+   仅动 spacing/radius/transition/secondary-text 色;不动 hover/active
+   transform、hover box-shadow、data-type 品牌色、max-width、下载行为。 */
 .rd-attachments {
-  margin-bottom: 24px;
-  padding: 14px 16px;
+  margin-bottom: var(--sp-6, 24px);
+  padding: var(--sp-3, 12px) var(--sp-4, 16px);
   background: var(--c-bg3);
   border: 1px solid var(--c-border);
-  border-radius: 10px;
+  border-radius: var(--r-4, 10px);
 }
 .rd-att-header {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2, 8px);
   font-size: 12px;
   font-weight: 520;
   color: var(--c-t2);
-  margin-bottom: 10px;
+  margin-bottom: var(--sp-3, 12px);
 }
 .rd-att-header svg {
   width: 14px;
@@ -875,19 +878,22 @@ onUnmounted(() => {
 .rd-att-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--sp-2, 8px);
 }
 .rd-att-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: var(--sp-3, 12px);
+  padding: var(--sp-2, 8px) var(--sp-3, 12px);
   background: var(--c-bg2);
   border: 1px solid var(--c-border);
-  border-radius: 8px;
+  border-radius: var(--r-3, 8px);
   cursor: pointer;
   font-family: var(--font);
-  transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+  transition:
+    border-color var(--t-fast, 0.12s),
+    box-shadow var(--t-fast, 0.12s),
+    transform var(--t-fast, 0.12s);
   max-width: 260px;
 }
 .rd-att-item:hover {
@@ -901,7 +907,7 @@ onUnmounted(() => {
 .rd-att-icon {
   width: 32px;
   height: 32px;
-  border-radius: 7px;
+  border-radius: var(--r-3, 8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -932,7 +938,7 @@ onUnmounted(() => {
 }
 .rd-att-size {
   font-size: 11px;
-  color: var(--c-t3);
+  color: var(--c-t-meta);
 }
 .rd-att-dl {
   width: 14px;
