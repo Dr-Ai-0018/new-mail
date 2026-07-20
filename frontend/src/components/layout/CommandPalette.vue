@@ -413,11 +413,9 @@ const iconPaths: Record<string, string> = {
    所以 :hover 与 .focused 天然同源(mouse-hover 就是键盘 focus);
    Enter 或点击都执行同一行,不需要额外把两者拆开。 */
 .cmd-r:hover, .cmd-r.focused { background: var(--c-hover); }
-/* 键盘选中(.focused)在 :hover 之外再叠一层左侧 primary 记号,
-   让"这是即将 Enter 执行的行"和"鼠标只是路过"可分辨。 */
-.cmd-r.focused {
-  box-shadow: inset 3px 0 0 0 var(--c-primary);
-}
+/* 键盘选中(.focused)时把行内图标染成 primary,以区别于纯路过 hover。
+   不加左侧 border 条,避免"圆角卡片+彩色 border-stripe"的现成 AI 味。 */
+.cmd-r.focused svg { color: var(--c-primary); }
 /* 按下瞬间的按压反馈(点击命令即执行,只需要极短反馈) */
 .cmd-r:active {
   background: var(--c-active);
@@ -427,6 +425,7 @@ const iconPaths: Record<string, string> = {
   width: 15px;
   height: 15px;
   flex-shrink: 0;
+  transition: color var(--t-fast, 0.12s) var(--ease);
 }
 .cmd-r span {
   font-size: 12.5px;
