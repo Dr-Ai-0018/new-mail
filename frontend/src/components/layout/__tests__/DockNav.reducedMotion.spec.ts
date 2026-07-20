@@ -133,6 +133,58 @@ describe('DockNav respects prefers-reduced-motion', () => {
     wrapper.unmount()
   })
 
+  it('does not write inline scale to disabled .dk items and clears any residual', async () => {
+    stubMatchMedia(false)
+    const wrapper = await mountDock()
+    const disabled = wrapper.find('.dk.disabled')
+    expect(disabled.exists()).toBe(true)
+    const disabledIcon = disabled.find('.dk-i').element as HTMLElement
+    // Seed residual inline sizes (as if left over from a previous run before disable)
+    disabledIcon.style.width = '55px'
+    disabledIcon.style.height = '55px'
+    disabledIcon.style.borderRadius = '15px'
+    const disabledSvg = disabled.find('.dk-icon').element as HTMLElement
+    disabledSvg.style.width = '30px'
+
+    // Trigger mousemove at the disabled item's own center
+    const rect = (disabled.element as HTMLElement).getBoundingClientRect()
+    const dock = wrapper.find('.dock').element as HTMLElement
+    dock.dispatchEvent(new MouseEvent('mousemove', {
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      bubbles: true,
+    }))
+
+    // Residual must be wiped; nothing new written to disabled item
+    expect(disabledIcon.style.width).toBe('')
+    expect(disabledIcon.style.height).toBe('')
+    expect(disabledIcon.style.borderRadius).toBe('')
+    expect(disabledSvg.style.width).toBe('')
+    wrapper.unmount()
+  })
+
+  it('adjacent enabled .dk items still receive mac-scale even while a disabled item is skipped', async () => {
+    stubMatchMedia(false)
+    const wrapper = await mountDock()
+    const enabledDks = wrapper.findAll('.dk:not(.disabled):not(.dk-compose)')
+    expect(enabledDks.length).toBeGreaterThan(0)
+    // Pick inbox (usually first)
+    const inbox = enabledDks[0]!
+    const inboxIcon = inbox.find('.dk-i').element as HTMLElement
+    const inboxRect = (inbox.element as HTMLElement).getBoundingClientRect()
+
+    const dock = wrapper.find('.dock').element as HTMLElement
+    dock.dispatchEvent(new MouseEvent('mousemove', {
+      clientX: inboxRect.left + inboxRect.width / 2,
+      clientY: inboxRect.top + inboxRect.height / 2,
+      bubbles: true,
+    }))
+
+    const w = parseFloat(inboxIcon.style.width || '0')
+    expect(w).toBeGreaterThan(42)
+    wrapper.unmount()
+  })
+
   it('resets inline scale immediately when reduce flips false → true (no mouseleave)', async () => {
     const motion = stubMatchMedia(false)
     const wrapper = await mountDock()

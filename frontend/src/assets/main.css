@@ -236,13 +236,16 @@ body {
     scroll-behavior: auto !important;
   }
 
-  /* Sidebar / dock 图标 hover 缩放 + dock 按压反馈 */
+  /* Sidebar / dock 图标 hover 缩放 + dock/list/reader 按压反馈 —— 全部静音位移 */
   .sb-item:hover,
   .sb-item:active,
   .sb-compose:hover,
   .sb-compose:active,
   .sb-logo:hover,
-  .dk:active:not(.disabled) .dk-i {
+  .dk:active:not(.disabled) .dk-i,
+  .em:active,
+  .em-act button:active,
+  .rd-btn:active {
     transform: none !important;
   }
 

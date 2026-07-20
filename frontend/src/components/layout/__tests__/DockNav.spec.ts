@@ -111,6 +111,61 @@ describe('DockNav visibility state', () => {
     expect(wrapper.find('.dock-wrap').exists()).toBe(false)
   })
 
+  it('exposes standard keyboard button semantics on .dk items', async () => {
+    const { wrapper } = await mountDock()
+    const dks = wrapper.findAll('.dk')
+    expect(dks.length).toBeGreaterThan(0)
+    // 每个 .dk 都应有 role=button + aria-label
+    dks.forEach((d) => {
+      const el = d.element as HTMLElement
+      expect(el.getAttribute('role')).toBe('button')
+      expect(el.getAttribute('aria-label')).toBeTruthy()
+    })
+    // enabled 项 tabindex=0,disabled 项 tabindex=-1 且 aria-disabled=true
+    const enabled = wrapper.findAll('.dk:not(.disabled)')
+    enabled.forEach((d) => {
+      expect((d.element as HTMLElement).getAttribute('tabindex')).toBe('0')
+    })
+    const disabled = wrapper.findAll('.dk.disabled')
+    disabled.forEach((d) => {
+      const el = d.element as HTMLElement
+      expect(el.getAttribute('tabindex')).toBe('-1')
+      expect(el.getAttribute('aria-disabled')).toBe('true')
+    })
+  })
+
+  it('triggers navigation on Enter and Space (space preventDefault, disabled ignored)', async () => {
+    const { wrapper } = await mountDock()
+    const ui = useUiStore()
+    const emailStore = useEmailStore()
+    // Compose 项没有 role/mailbox,单独用 ui.composeOpen 观察
+    // 先测 disabled 项:Contacts 是 disabled
+    const disabled = wrapper.find('.dk.disabled').element as HTMLElement
+    const beforeCompose = ui.composeOpen
+    disabled.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
+    // Enter 打在 disabled 上不应触发任何 nav / compose
+    expect(ui.composeOpen).toBe(beforeCompose)
+
+    // Compose 项(第一个 .dk-compose): Space 应打开写信,且 preventDefault
+    const compose = wrapper.find('.dk-compose').element as HTMLElement
+    const spaceEvt = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    compose.dispatchEvent(spaceEvt)
+    await nextTick()
+    expect(spaceEvt.defaultPrevented).toBe(true)
+    expect(ui.composeOpen).toBe(true)
+
+    // 关掉,再用 Enter 触发
+    ui.composeOpen = false
+    const enterEvt = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    compose.dispatchEvent(enterEvt)
+    await nextTick()
+    expect(enterEvt.defaultPrevented).toBe(true)
+    expect(ui.composeOpen).toBe(true)
+
+    void emailStore // avoid unused
+  })
+
   it('reflects hidden state driven by the registered main scroll container only', async () => {
     const { wrapper } = await mountDock()
     const stage = makeContainer()

@@ -192,6 +192,14 @@ async function selectEmail(email: EmailSummary) {
   z-index: 1;
 }
 
+/* Accessibility debt:
+   .em 是 <div>,未挂 tabindex/role,不参与 Tab 焦点链。当前键盘可达路径是
+   j/k → .em.focused(primary-ring),而非 :focus-visible;真实屏幕阅读器仍
+   会把它当纯文本读。若未来要给 .em 加真键盘语义,需要:
+     - <li> 或 <div role="option"> + tabindex 管理(-1/0 单选组)
+     - Tab 焦点与 focusedIndex 联动
+     - .em:focus-visible 视觉配合
+   当前保持结构不变,只在现有可交互元素上补状态。 */
 .em {
   padding: var(--sp-3, 12px) var(--sp-4, 16px);
   border-radius: var(--r-3, 8px);

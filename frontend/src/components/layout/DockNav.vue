@@ -77,23 +77,23 @@ function getBadge(item: { role?: string }) {
 // mac 式 hover 放大靠 JS 直写 inline style,CSS !important 覆盖不到。
 // prefers-reduced-motion 时跳过写入,并订阅偏好变化,false→true 立即复位
 // (哪怕鼠标停在 Dock 上不动)。
+function clearDkInlineScale(dk: HTMLElement) {
+  const icon = dk.querySelector<HTMLElement>('.dk-i')
+  if (!icon) return
+  icon.style.width = ''
+  icon.style.height = ''
+  icon.style.borderRadius = ''
+  const svg = icon.querySelector<HTMLElement>('.dk-icon')
+  if (svg) {
+    svg.style.width = ''
+    svg.style.height = ''
+  }
+}
+
 function resetDockInlineScale() {
   const dock = dockRef.value
   if (!dock) return
-  const items = dock.querySelectorAll<HTMLElement>('.dk')
-  items.forEach((d) => {
-    const icon = d.querySelector<HTMLElement>('.dk-i')
-    if (icon) {
-      icon.style.width = ''
-      icon.style.height = ''
-      icon.style.borderRadius = ''
-      const svg = icon.querySelector<HTMLElement>('.dk-icon')
-      if (svg) {
-        svg.style.width = ''
-        svg.style.height = ''
-      }
-    }
-  })
+  dock.querySelectorAll<HTMLElement>('.dk').forEach(clearDkInlineScale)
 }
 
 function handleMouseMove(e: MouseEvent) {
@@ -102,6 +102,12 @@ function handleMouseMove(e: MouseEvent) {
   if (!dock) return
   const items = dock.querySelectorAll<HTMLElement>('.dk')
   items.forEach((d) => {
+    // Disabled 项不参与 mac-dock 放大:主动清掉可能残留的 inline 尺寸
+    // (例如切换 disabled 前遗留下来的),避免"禁用了还在鼓包"的错觉。
+    if (d.classList.contains('disabled')) {
+      clearDkInlineScale(d)
+      return
+    }
     const r = d.getBoundingClientRect()
     const cx = r.left + r.width / 2
     const dist = Math.abs(e.clientX - cx)
@@ -122,6 +128,15 @@ function handleMouseMove(e: MouseEvent) {
 
 function handleMouseLeave() {
   resetDockInlineScale()
+}
+
+// Enter / Space:在 role=button 的 div 上补齐标准键盘语义(与 click 同源触发)。
+// disabled 项由 handleNav 内部已守卫,这里再拦一次避免 default 行为(Space 会滚动页面)。
+function handleDkKey(e: KeyboardEvent, item: { key: string; role?: string; disabled?: boolean }) {
+  if (e.key !== 'Enter' && e.key !== ' ') return
+  e.preventDefault()
+  if (item.disabled) return
+  handleNav(item)
 }
 
 // 偏好从 false → true 时立即复位 inline scale,不依赖 mouseleave。
@@ -172,8 +187,13 @@ onUnmounted(() => {
         v-for="item in navItems"
         :key="item.key"
         class="dk"
+        role="button"
+        :tabindex="item.disabled ? -1 : 0"
+        :aria-disabled="item.disabled ? 'true' : undefined"
+        :aria-label="item.label"
         :class="{ active: isActive(item), disabled: item.disabled }"
         @click="handleNav(item)"
+        @keydown="handleDkKey($event, item)"
       >
         <div class="dk-tip">{{ item.label }}</div>
         <div v-if="getBadge(item)" class="dk-badge">{{ getBadge(item) }}</div>
@@ -188,8 +208,13 @@ onUnmounted(() => {
         v-for="item in extraItems"
         :key="item.key"
         class="dk"
+        role="button"
+        :tabindex="item.disabled ? -1 : 0"
+        :aria-disabled="item.disabled ? 'true' : undefined"
+        :aria-label="item.label"
         :class="{ disabled: item.disabled }"
         @click="handleNav(item)"
+        @keydown="handleDkKey($event, item)"
       >
         <div class="dk-tip">{{ item.label }}</div>
         <div class="dk-i">
@@ -199,7 +224,15 @@ onUnmounted(() => {
 
       <div class="dk-sep" />
 
-      <div class="dk" :class="{ active: isActive({ role: 'trash' }) }" @click="handleNav({ key: 'trash', role: 'trash' })">
+      <div
+        class="dk"
+        role="button"
+        tabindex="0"
+        :aria-label="t('nav.trash')"
+        :class="{ active: isActive({ key: 'trash', role: 'trash' }) }"
+        @click="handleNav({ key: 'trash', role: 'trash' })"
+        @keydown="handleDkKey($event, { key: 'trash', role: 'trash' })"
+      >
         <div class="dk-tip">{{ t('nav.trash') }}</div>
         <div class="dk-i">
           <TrashOutline class="dk-icon" />
@@ -208,7 +241,15 @@ onUnmounted(() => {
 
       <div class="dk-sep" />
 
-      <div class="dk dk-compose" @click="ui.toggleCompose()">
+      <div
+        class="dk dk-compose"
+        role="button"
+        tabindex="0"
+        :aria-label="t('nav.compose')"
+        @click="ui.toggleCompose()"
+        @keydown.enter.prevent="ui.toggleCompose()"
+        @keydown.space.prevent="ui.toggleCompose()"
+      >
         <div class="dk-tip">{{ t('nav.compose') }}</div>
         <div class="dk-i">
           <AddOutline class="dk-icon" />
@@ -299,6 +340,16 @@ onUnmounted(() => {
 }
 .dk:hover:not(.disabled) .dk-i {
   box-shadow: 0 0 16px var(--c-glow);
+}
+/* 键盘 focus 可视化(Tab 到位后主 icon 上出现 primary 环)。
+   .dk 本体的 outline 关掉,让焦点视觉集中在 .dk-i 的圆角上,和 hover glow
+   区分开;disabled 不给焦点提示。 */
+.dk:focus-visible {
+  outline: none;
+}
+.dk:focus-visible:not(.disabled) .dk-i {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 3px;
 }
 /* 按下瞬间给 dock 图标一个轻微的按压反馈,和 hover/active 区分开;
    disabled 项无反馈,以免误导。 */
