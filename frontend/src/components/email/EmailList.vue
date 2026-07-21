@@ -379,12 +379,14 @@ async function selectEmail(email: EmailSummary) {
 .list-fade-leave-active { transition: opacity 0.2s; }
 .list-fade-enter-from, .list-fade-leave-to { opacity: 0; }
 
+/* 空态仅迁颜色到可读的 --c-t-meta,不新增 gap
+   (单段文字容器,加 gap 是无意义的),不动 height/font/layout。 */
 .list-empty {
   display: flex;
   align-items: center;
   justify-content: center;
   height: 200px;
-  color: var(--c-t4);
+  color: var(--c-t-meta);
   font-size: 13px;
 }
 
@@ -393,7 +395,7 @@ async function selectEmail(email: EmailSummary) {
   align-items: center;
   justify-content: center;
   min-height: 200px;
-  padding: 24px;
+  padding: var(--sp-6, 24px);
   text-align: center;
   color: var(--c-danger);
   font-size: 13px;

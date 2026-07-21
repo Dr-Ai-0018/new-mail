@@ -973,8 +973,9 @@ function onCardSelect(tabId: string) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  color: var(--c-t4);
+  /* 图标 + 文字两块之间的垂直呼吸 */
+  gap: var(--sp-4, 16px);
+  color: var(--c-t-meta);
 }
 .empty-hint svg { width: 48px; height: 48px; opacity: 0.3; }
 .empty-hint p { font-size: 14px; font-weight: 420; }

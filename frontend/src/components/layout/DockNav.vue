@@ -425,7 +425,8 @@ onUnmounted(() => {
   width: 1px;
   height: 22px;
   background: var(--c-border2);
-  margin: 0 5px;
+  /* margin 5→4 token 化,与 .sb-sep / .rd-header-sep 同层 */
+  margin: 0 var(--sp-1, 4px);
   align-self: center;
 }
 
@@ -459,6 +460,8 @@ onUnmounted(() => {
   }
   .dk-sep {
     height: 18px;
+    /* Compact breakpoint exception:窄屏 (<480px) 下所有 icon/gap/sep 都要挤,
+       margin 2px 是脱离 --sp-* 模数(4/8/12…)的窄屏纪律,不算遗漏。 */
     margin: 0 2px;
   }
 }

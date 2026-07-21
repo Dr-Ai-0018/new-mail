@@ -308,7 +308,9 @@ function getBadge(item: { role?: string }) {
 .sb-sep {
   width: 22px;
   height: 1px;
-  background: var(--c-border);
-  margin: 5px 0;
+  /* token 化 margin + 统一到 --c-border2(与 .dk-sep / .rd-header-sep
+     同层),原来的 --c-border 会略淡,视觉上分隔线不如另两个明显。 */
+  background: var(--c-border2);
+  margin: var(--sp-1, 4px) 0;
 }
 </style>

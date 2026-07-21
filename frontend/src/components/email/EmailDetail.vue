@@ -680,7 +680,9 @@ onUnmounted(() => {
   width: 1px;
   height: 20px;
   background: var(--c-border2);
-  margin: 0 6px;
+  /* margin 6→8 token 化(--sp-2)。阅读区按钮组之间的
+     分隔比 dock/sidebar 的 chrome 分隔更宽,取 --sp-2 与视觉一致。 */
+  margin: 0 var(--sp-2, 8px);
 }
 .rd-sys-btn {
   width: 30px;
