@@ -153,7 +153,11 @@ function getBadge(item: { role?: string }) {
   padding: 14px 0;
   gap: 1px;
   flex-shrink: 0;
-  z-index: var(--z-chrome, 100);
+  /* z-index 比 list-drawer 高 1:drawer 从 translateX(-100%) 滑入时,
+     途中会横穿 sidebar 位置(0 - sidebar-w);同层时 drawer 会盖住
+     sidebar 图标,视觉上是"擦一遍再露出",很割裂。把 sidebar 抬 1 层,
+     drawer 从 sidebar 底下平滑滑入,不再破坏侧栏。仍在 overlay 200 之下。 */
+  z-index: calc(var(--z-chrome, 100) + 1);
   transition: border-color 0.2s;
 }
 :global([data-nav='sidebar'].list-open) .sidebar {
