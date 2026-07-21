@@ -1,7 +1,18 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useUiStore } from '@/stores/ui'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 const ui = useUiStore()
+
+const shPanelRef = ref<HTMLElement | null>(null)
+const shCloseRef = ref<HTMLElement | null>(null)
+
+// modal focus:role/aria-modal 挂 .sh-panel(非 .sh-overlay),
+// initialFocus 交给关闭 x;Esc 由 @keydown.esc.stop.prevent 拦在 modal 内。
+useFocusTrap(shPanelRef, computed(() => ui.shortcutsHelpOpen), {
+  initialFocus: shCloseRef,
+})
 
 const sections = [
   {
@@ -54,10 +65,17 @@ const sections = [
 <template>
   <Transition name="sh">
     <div v-if="ui.shortcutsHelpOpen" class="sh-overlay" @click.self="ui.toggleShortcutsHelp()">
-      <div class="sh-panel">
+      <div
+        ref="shPanelRef"
+        class="sh-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sh-head-title"
+        @keydown.esc.stop.prevent="ui.toggleShortcutsHelp()"
+      >
         <div class="sh-head">
-          <h2>Keyboard Shortcuts</h2>
-          <button class="sh-close" @click="ui.toggleShortcutsHelp()">
+          <h2 id="sh-head-title">Keyboard Shortcuts</h2>
+          <button ref="shCloseRef" class="sh-close" @click="ui.toggleShortcutsHelp()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
             </svg>

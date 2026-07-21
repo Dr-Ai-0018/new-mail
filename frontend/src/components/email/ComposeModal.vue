@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted, defineAsyncComponent } from 'vue'
+import { computed, ref, watch, onUnmounted, defineAsyncComponent } from 'vue'
 import DOMPurify from 'dompurify'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
@@ -7,6 +7,7 @@ import * as emailApi from '@/api/emails'
 import * as usersApi from '@/api/users'
 import { useToast } from '@/composables/useToast'
 import { useUndoSend } from '@/composables/useUndoSend'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 import type { AttachmentUpload } from '@/types'
 
 const toast = useToast()
@@ -26,6 +27,15 @@ const error = ref('')
 const inReplyToId = ref<string | undefined>(undefined)
 const expanded = ref(false)
 const editorRef = ref<{ getText: () => string; isEmpty: () => boolean } | null>(null)
+
+// modal focus:role/aria-modal 挂 .compose-modal,
+// initialFocus = To input;Esc 由 template 上 @keydown.esc.stop.prevent 拦住,
+// 不再冒泡到 AppLayout 全局 Esc handler。
+const composeModalRef = ref<HTMLElement | null>(null)
+const toInputRef = ref<HTMLElement | null>(null)
+useFocusTrap(composeModalRef, computed(() => ui.composeOpen), {
+  initialFocus: toInputRef,
+})
 
 /** 纯文本（回复/转发 prefill、草稿迁移）转成最简 HTML，保留换行 */
 function plainToHtml(text: string): string {
@@ -329,7 +339,15 @@ async function handleSend() {
     <Transition name="overlay">
       <div v-if="ui.composeOpen" class="compose-overlay" :class="{ expanded }" @click.self="close">
         <Transition name="modal" appear>
-          <div class="compose-modal" :class="{ expanded }">
+          <div
+            ref="composeModalRef"
+            class="compose-modal"
+            :class="{ expanded }"
+            role="dialog"
+            aria-modal="true"
+            aria-label="New Message"
+            @keydown.esc.stop.prevent="close"
+          >
             <div class="compose-header">
               <span class="compose-title">New Message</span>
               <div class="compose-header-actions">
@@ -368,6 +386,7 @@ async function handleSend() {
             <div class="compose-field">
               <span class="compose-label">To</span>
               <input
+                ref="toInputRef"
                 v-model="to"
                 class="compose-input"
                 placeholder="recipient@example.com"

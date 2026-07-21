@@ -6,6 +6,7 @@ import { useEmailStore } from '@/stores/email'
 import * as emailApi from '@/api/emails'
 import type { EmailSummary } from '@/types'
 import { useAppearancePrefs } from '@/composables/useAppearancePrefs'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 const ui = useUiStore()
 const emailStore = useEmailStore()
@@ -13,7 +14,13 @@ const router = useRouter()
 const { toggleTheme, toggleNavMode } = useAppearancePrefs()
 
 const inputRef = ref<HTMLInputElement | null>(null)
+const cmdBoxRef = ref<HTMLElement | null>(null)
 const query = ref('')
+
+// modal focus:把 initialFocus 收敛到 input,栈顶 Tab 循环由 useFocusTrap 提供。
+useFocusTrap(cmdBoxRef, computed(() => ui.commandPaletteOpen), {
+  initialFocus: inputRef as unknown as import('vue').Ref<HTMLElement | null>,
+})
 const focusedIndex = ref(0)
 const searchResults = ref<EmailSummary[]>([])
 const searching = ref(false)
@@ -281,7 +288,15 @@ const iconPaths: Record<string, string> = {
     <Transition name="cmd-overlay">
       <div v-if="ui.commandPaletteOpen" class="cmd-ov" @click.self="close">
         <Transition name="cmd-box" appear>
-          <div class="cmd-box" @keydown="handleKeydown">
+          <div
+            ref="cmdBoxRef"
+            class="cmd-box"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command palette"
+            @keydown="handleKeydown"
+            @keydown.esc.stop.prevent="close"
+          >
             <div class="cmd-in">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
