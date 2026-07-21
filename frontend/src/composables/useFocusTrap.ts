@@ -10,6 +10,9 @@ import { onBeforeUnmount, onMounted, watch, nextTick, type Ref } from 'vue'
  * 契约要点(focus behavior contract):
  * - **模块级 focusStack**:每层 modal 一条 `{id, panelEl, previouslyFocused, initialFocus}`,
  *   仅栈顶(最顶层 modal)激活 Tab 循环与 backdrop 交互。
+ * - **非栈顶 dialog 用 `inert` 隔离**:每次栈变动后 `syncInertState()` 遍历栈,
+ *   非栈顶 panelEl 加 `inert`(阻止鼠标点击/focus/AT),栈顶移除。与已加的
+ *   `role="dialog" aria-modal="true"` 语义匹配,避免声明模式化却仍可交互底层。
  * - **identity 删除,非栈顶不 restore**:按 id 精确移除条目;若被移除的是栈顶,
  *   restore previouslyFocused;若不是(比如后台直接改 store 关掉非顶层 modal),
  *   仅清理条目、不动 focus。避免焦点被拽出正在使用的 topmost。
@@ -141,6 +144,19 @@ function removeEntry(id: symbol): { entry: TrapEntry; wasTop: boolean } | null {
   return { entry, wasTop }
 }
 
+/**
+ * 非栈顶 dialog 隔离:栈顶 panel 移除 inert,其余 panel 加 inert。
+ * 每次 push/pop 后调用;`inert` 阻止鼠标、focus、AT 进入非顶层 modal,
+ * 与 aria-modal 语义对齐。
+ */
+function syncInertState() {
+  const lastIdx = focusStack.length - 1
+  focusStack.forEach((entry, idx) => {
+    const shouldInert = idx !== lastIdx
+    entry.panelEl.toggleAttribute('inert', shouldInert)
+  })
+}
+
 function restoreFocus(previouslyFocused: HTMLElement | null) {
   if (!previouslyFocused) {
     document.body.focus()
@@ -181,6 +197,7 @@ export function useFocusTrap(
       initialFocus: options.initialFocus,
     }
     focusStack.push(entry)
+    syncInertState()
     ensureDocumentListener()
     void nextTick(() => {
       // panel 关闭再打开时,栈里可能没有此条目,跳过。
@@ -193,6 +210,9 @@ export function useFocusTrap(
   function unmount() {
     const removed = removeEntry(id)
     if (!removed) return
+    // 清理自身 inert(可能残留),再同步全栈状态。
+    removed.entry.panelEl.toggleAttribute('inert', false)
+    syncInertState()
     if (removed.wasTop) {
       restoreFocus(removed.entry.previouslyFocused)
     }
