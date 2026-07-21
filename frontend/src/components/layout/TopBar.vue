@@ -137,7 +137,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
 .tc-avatar {
   width: 26px;
   height: 26px;
-  border-radius: 50%;
+  border-radius: var(--r-round, 999px);
   border: none;
   background: var(--c-gradient3);
   cursor: pointer;

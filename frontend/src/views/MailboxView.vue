@@ -1021,7 +1021,7 @@ function onCardSelect(tabId: string) {
 .bubble-avatar {
   width: 38px;
   height: 38px;
-  border-radius: 50%;
+  border-radius: var(--r-round, 999px);
   border: 1.5px solid;
   display: flex;
   align-items: center;

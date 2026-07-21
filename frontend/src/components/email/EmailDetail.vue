@@ -709,7 +709,7 @@ onUnmounted(() => {
 .rd-avatar-btn {
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: var(--r-round, 999px);
   border: 1.5px solid var(--c-border2);
   background: var(--c-gradient3);
   cursor: pointer;
@@ -719,7 +719,7 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 600;
   color: var(--c-primary-text);
-  transition: border-color 0.12s;
+  transition: border-color var(--t-fast, 0.12s);
   user-select: none;
 }
 .rd-avatar-btn:hover {
@@ -789,7 +789,7 @@ onUnmounted(() => {
 .rd-avatar {
   width: 40px;
   height: 40px;
-  border-radius: 50%;
+  border-radius: var(--r-round, 999px);
   background: var(--c-gradient3);
   border: 1px solid var(--c-border);
   display: flex;
@@ -999,7 +999,7 @@ onUnmounted(() => {
 .rd-thread-avatar {
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: var(--r-round, 999px);
   background: var(--c-gradient3);
   border: 1px solid var(--c-border);
   display: flex;
@@ -1086,33 +1086,40 @@ onUnmounted(() => {
 
 /* ── 引用折叠 ── */
 .rd-quote {
-  margin-top: 6px;
+  margin-top: var(--sp-2, 8px);
 }
 .rd-quote-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2, 8px);
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--sp-3, 12px);
   border: 1px solid var(--c-border);
-  border-radius: 13px;
+  border-radius: var(--r-round, 999px);
   background: var(--c-bg2);
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   font-size: 11.5px;
   font-family: var(--font);
   cursor: pointer;
-  transition: background 0.1s, color 0.1s, border-color 0.1s;
+  transition:
+    background var(--t-fast, 0.12s),
+    color var(--t-fast, 0.12s),
+    border-color var(--t-fast, 0.12s);
 }
+/* hover / open 上升到 --c-t1 保持状态层级明显,不迁 --c-t-meta */
 .rd-quote-toggle:hover { background: var(--c-hover); color: var(--c-t1); border-color: var(--c-border2); }
 .rd-quote-toggle svg { width: 15px; height: 15px; }
 .rd-quote-toggle.open { color: var(--c-t1); }
 .rd-quoted {
-  margin: 10px 0 0;
-  padding: 4px 0 4px 14px;
+  margin: var(--sp-3, 12px) 0 0;
+  padding: var(--sp-1, 4px) 0 var(--sp-1, 4px) var(--sp-4, 16px);
   border-left: 2px solid var(--c-border2);
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   font-size: 13px;
 }
+/* Compact quoted typography exception:段间 2px 是引用块内的紧凑节奏,
+   刻意脱离 --sp-1 (4px) 模数——若迁到 4px,引用多段会分离过大,失去
+   "一整段引用"的视觉一体感。保留原值,不算遗漏。 */
 .rd-quoted :deep(p) { margin: 0 0 2px; }
 
 /* ── 内联回复 ── */
