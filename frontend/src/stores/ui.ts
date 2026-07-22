@@ -44,11 +44,19 @@ export const useUiStore = defineStore('ui', () => {
   /** drawer focus:当前抽屉的打开来源,useFocusTrap 据此决定是否抢焦点。 */
   const listDrawerFocusIntent = ref<ListDrawerFocusIntent>(null)
   /**
-   * drawer focus:选邮件关抽屉时置 true,useFocusTrap 会跳过 restore,
-   * 交由 EmailDetail onMounted focus 到 `.rd-subj`。
-   * closeListDrawer 消费一次后自动复位。
+   * drawer focus hardening:**两个一次性 flag**,拆开消费,
+   * 避免"选信后再直接点另一封邮件也被强制聚焦 subj"的焦点泄漏。
+   *
+   * - `suppressNextDrawerRestore`:useFocusTrap 卸载时消费,决定是否 restore caller。
+   *   消费即清(消费者:useFocusTrap.options.onSuppressConsumed → consumeSuppressDrawerRestore())。
+   * - `pendingDetailFocusHandoff`:EmailDetail 首次挂载 subj 时消费,决定是否接管焦点。
+   *   消费即清(消费者:EmailDetail subjRef watch → consumeDrawerFocusHandoff())。
+   *
+   * 两个 flag 都由 `closeListDrawer({suppressRestore:true})` 同时设 true;
+   * `openListDrawer` 与 `reset` 兜底清两个 flag,防御未消费的边界。
    */
   const suppressNextDrawerRestore = ref(false)
+  const pendingDetailFocusHandoff = ref(false)
   const openTabs = ref<EmailTab[]>([])
   const activeTabId = ref<string | null>(null)
   const cardViewOpen = ref(false)
@@ -142,22 +150,44 @@ export const useUiStore = defineStore('ui', () => {
    * hover → 不抢焦点;keyboard/action → useFocusTrap 抢焦点到 .ld-close。
    */
   function openListDrawer(intent: Exclude<ListDrawerFocusIntent, null>) {
-    // 每次 open 清 suppress flag,避免上次遗留污染下次 close 的 restore 判定。
+    // 每次 open 兜底清两个 handoff flag(消费即清,这里是防御性)。
     suppressNextDrawerRestore.value = false
+    pendingDetailFocusHandoff.value = false
     listDrawerFocusIntent.value = intent
     listDrawerOpen.value = true
   }
 
   /**
-   * drawer focus:关闭抽屉;suppressRestore=true 时 useFocusTrap 不 restore 到 caller,
-   * 交给下游(EmailDetail onMounted)处理焦点(选邮件路径)。
+   * drawer focus:关闭抽屉;suppressRestore=true 时 useFocusTrap 跳过 restore caller,
+   * 焦点由 EmailDetail 接管到 .rd-subj。两个消费者独立 read+clear 各自 flag。
    */
   function closeListDrawer(options?: { suppressRestore?: boolean }) {
     if (options?.suppressRestore) {
       suppressNextDrawerRestore.value = true
+      pendingDetailFocusHandoff.value = true
     }
     listDrawerOpen.value = false
     listDrawerFocusIntent.value = null
+  }
+
+  /**
+   * useFocusTrap 消费:read 当前 suppress 值并 clear,返回被消费的值。
+   * 每次 unmount 只会消费一次,即使后续没走 close 也不会污染下次 open。
+   */
+  function consumeSuppressDrawerRestore(): boolean {
+    const v = suppressNextDrawerRestore.value
+    suppressNextDrawerRestore.value = false
+    return v
+  }
+
+  /**
+   * EmailDetail 消费:read 当前 handoff 值并 clear,返回是否需要接管焦点。
+   * 消费后立即 clear,避免"选信后再点另一封邮件也被强制聚焦 subj"的泄漏。
+   */
+  function consumeDrawerFocusHandoff(): boolean {
+    const v = pendingDetailFocusHandoff.value
+    pendingDetailFocusHandoff.value = false
+    return v
   }
 
   /** 兼容旧调用点:按 keyboard intent 切换。 */
@@ -178,6 +208,7 @@ export const useUiStore = defineStore('ui', () => {
     listDrawerOpen.value = false
     listDrawerFocusIntent.value = null
     suppressNextDrawerRestore.value = false
+    pendingDetailFocusHandoff.value = false
     openTabs.value = []
     activeTabId.value = null
     cardViewOpen.value = false
@@ -208,6 +239,7 @@ export const useUiStore = defineStore('ui', () => {
     listDrawerOpen,
     listDrawerFocusIntent,
     suppressNextDrawerRestore,
+    pendingDetailFocusHandoff,
     openTabs,
     activeTabId,
     cardViewOpen,
@@ -228,6 +260,8 @@ export const useUiStore = defineStore('ui', () => {
     toggleListDrawer,
     openListDrawer,
     closeListDrawer,
+    consumeSuppressDrawerRestore,
+    consumeDrawerFocusHandoff,
     reset,
   }
 })

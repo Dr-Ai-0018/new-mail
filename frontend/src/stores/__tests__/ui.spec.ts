@@ -167,27 +167,52 @@ describe('ui store', () => {
       expect(store.listDrawerFocusIntent).toBeNull()
     })
 
-    it('closeListDrawer({suppressRestore:true}) 设置 flag,openListDrawer 下次清 flag', () => {
+    it('closeListDrawer({suppressRestore:true}) 同时设两个一次性 flag', () => {
       const store = useUiStore()
       store.openListDrawer('keyboard')
       // 模拟选邮件关抽屉
       store.closeListDrawer({ suppressRestore: true })
       expect(store.suppressNextDrawerRestore).toBe(true)
-
-      // 下次 open 清 flag(避免污染下次非 suppress 关闭的 restore 判定)
-      store.openListDrawer('hover')
-      expect(store.suppressNextDrawerRestore).toBe(false)
+      expect(store.pendingDetailFocusHandoff).toBe(true)
     })
 
-    it('closeListDrawer 默认(不带 suppressRestore)不改 flag', () => {
+    it('openListDrawer 兜底清两个 handoff flag', () => {
       const store = useUiStore()
-      // 手动设 flag 为 true 模拟异常场景
       store.suppressNextDrawerRestore = true
+      store.pendingDetailFocusHandoff = true
       store.openListDrawer('keyboard')
-      // open 清 flag(见上一测试)
       expect(store.suppressNextDrawerRestore).toBe(false)
+      expect(store.pendingDetailFocusHandoff).toBe(false)
+    })
+
+    it('consumeSuppressDrawerRestore:read + clear,一次性消费', () => {
+      const store = useUiStore()
+      store.suppressNextDrawerRestore = true
+      expect(store.consumeSuppressDrawerRestore()).toBe(true)
+      expect(store.suppressNextDrawerRestore).toBe(false)
+      // 二次消费返回 false,不再触发
+      expect(store.consumeSuppressDrawerRestore()).toBe(false)
+    })
+
+    it('consumeDrawerFocusHandoff:read + clear,一次性消费', () => {
+      const store = useUiStore()
+      store.pendingDetailFocusHandoff = true
+      expect(store.consumeDrawerFocusHandoff()).toBe(true)
+      expect(store.pendingDetailFocusHandoff).toBe(false)
+      // 二次消费返回 false —— 这是 drawer focus hardening 修的关键泄漏点:
+      // 选信后再点另一封邮件也 focus subj 的 bug 就是这里没清 flag。
+      expect(store.consumeDrawerFocusHandoff()).toBe(false)
+    })
+
+    it('closeListDrawer 默认(不带 suppressRestore)不改任何 flag', () => {
+      const store = useUiStore()
+      store.openListDrawer('keyboard')
+      // open 已清 flag(见上一测试)
+      expect(store.suppressNextDrawerRestore).toBe(false)
+      expect(store.pendingDetailFocusHandoff).toBe(false)
       store.closeListDrawer() // 默认不带 suppressRestore
       expect(store.suppressNextDrawerRestore).toBe(false)
+      expect(store.pendingDetailFocusHandoff).toBe(false)
     })
 
     it('toggleListDrawer 兼容旧路径:未 open 时按 keyboard intent 打开', () => {
@@ -201,14 +226,16 @@ describe('ui store', () => {
       expect(store.listDrawerFocusIntent).toBeNull()
     })
 
-    it('reset 清全部 drawer 相关状态', () => {
+    it('reset 清全部 drawer 相关状态(含两个 handoff flag)', () => {
       const store = useUiStore()
       store.openListDrawer('action')
       store.suppressNextDrawerRestore = true
+      store.pendingDetailFocusHandoff = true
       store.reset()
       expect(store.listDrawerOpen).toBe(false)
       expect(store.listDrawerFocusIntent).toBeNull()
       expect(store.suppressNextDrawerRestore).toBe(false)
+      expect(store.pendingDetailFocusHandoff).toBe(false)
     })
   })
 

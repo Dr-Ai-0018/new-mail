@@ -309,6 +309,45 @@ describe('useFocusTrap', () => {
     wrapper.unmount()
   })
 
+  it('suppressRestore 消费触发 onSuppressConsumed 回调(drawer focus hardening)', async () => {
+    const consumed: number[] = []
+    const openRef = ref(true)
+    const suppressRef = ref(true)
+    const CBHost = defineComponent({
+      setup() {
+        const panel = ref<HTMLElement | null>(null)
+        useFocusTrap(panel, openRef, {
+          suppressRestore: suppressRef,
+          onSuppressConsumed: () => { consumed.push(1) },
+        })
+        return () => openRef.value
+          ? h('div', {
+              ref: (el) => { panel.value = el as HTMLElement | null },
+              class: 'panel',
+            }, [h('button', { 'data-id': 'first' }, 'first')])
+          : null
+      },
+    })
+    const wrapper = mount(CBHost, { attachTo: document.body })
+    await flush()
+    expect(consumed.length).toBe(0)
+
+    // 关闭 → useFocusTrap 消费 suppress → 回调触发一次
+    openRef.value = false
+    await flush()
+    expect(consumed.length).toBe(1)
+
+    // 若 caller 在回调里清 flag(模拟),二次开关不会再触发消费回调
+    suppressRef.value = false
+    openRef.value = true
+    await flush()
+    openRef.value = false
+    await flush()
+    expect(consumed.length).toBe(1)  // 依然 1,未再消费
+
+    wrapper.unmount()
+  })
+
   it('suppressRestore=false(默认)时关闭正常 restore caller', async () => {
     const wrapper = mount(TrapHost, {
       props: { open: true },

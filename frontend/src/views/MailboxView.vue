@@ -30,6 +30,8 @@ useFocusTrap(
     initialFocus: ldCloseRef,
     disabled: drawerFocusDisabled,
     suppressRestore: computed(() => ui.suppressNextDrawerRestore),
+    // drawer focus hardening:unmount 消费 suppress flag 后清,不再依赖下次 open 清理。
+    onSuppressConsumed: () => { ui.consumeSuppressDrawerRestore() },
   },
 )
 

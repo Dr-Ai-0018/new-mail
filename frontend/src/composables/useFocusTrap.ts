@@ -179,9 +179,16 @@ export interface UseFocusTrapOptions {
   disabled?: Ref<boolean>
   /**
    * 为 true 时,unmount 走"不 restore"路径 —— 焦点交给下游(drawer focus 选邮件关抽屉场景,
-   * EmailDetail onMounted 接管到 .rd-subj)。flag 由 caller 负责在下一次 open 时清。
+   * EmailDetail 接管到 .rd-subj)。**只读 flag**;消费后由 caller 通过 onSuppressConsumed
+   * 清除,避免粘性泄漏到下次 close。
    */
   suppressRestore?: Ref<boolean>
+  /**
+   * useFocusTrap unmount 时若 suppressRestore=true 已被消费,调用此回调让 caller 清 flag。
+   * drawer focus hardening:粘性 flag 会导致"选信后再点另一封邮件也被
+   * 强制聚焦 subj"的泄漏;显式 consume 让状态严格一次性。
+   */
+  onSuppressConsumed?: () => void
 }
 
 export function useFocusTrap(
@@ -223,6 +230,10 @@ export function useFocusTrap(
     const suppress = options.suppressRestore?.value ?? false
     if (removed.wasTop && !suppress) {
       restoreFocus(removed.entry.previouslyFocused)
+    }
+    if (suppress) {
+      // 一次性消费:让 caller 清 flag,避免粘性状态污染下次 close。
+      options.onSuppressConsumed?.()
     }
     maybeRemoveDocumentListener()
   }

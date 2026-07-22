@@ -19,12 +19,13 @@ const toast = useToast()
 const profileOpen = ref(false)
 const profileRef = ref<HTMLElement | null>(null)
 
-// drawer focus:选邮件关抽屉时 ui.suppressNextDrawerRestore=true,
-// useFocusTrap 会跳过 restore;此处接管焦点到 .rd-subj[tabindex=-1]。
-// subjRef 每次 EmailDetail 挂载(:key=email.id)都会重新绑定,watch 首次触发 = 挂载。
+// drawer focus hardening:
+// 选邮件关抽屉时,ui 侧同时置 pendingDetailFocusHandoff=true;subjRef 首次挂载
+// (:key=email.id 重挂)时消费 flag 决定是否 focus subj。**消费即清**,避免
+// "选信后再点另一封邮件也被强制聚焦"的粘性泄漏。
 const subjRef = ref<HTMLElement | null>(null)
 watch(subjRef, (el) => {
-  if (el && ui.suppressNextDrawerRestore) {
+  if (el && ui.consumeDrawerFocusHandoff()) {
     el.focus()
   }
 })
