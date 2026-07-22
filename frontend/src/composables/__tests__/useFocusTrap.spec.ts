@@ -20,7 +20,8 @@ const TrapHost = defineComponent({
   props: {
     open: { type: Boolean, required: true },
     withInitial: { type: Boolean, default: true },
-    variant: { type: String, default: 'normal' }, // normal | hidden | disabled | zero
+    // normal | zero | edge-disabled(last disabled)| edge-hidden(first hidden)
+    variant: { type: String, default: 'normal' },
   },
   setup(props) {
     const panel = ref<HTMLElement | null>(null)
@@ -35,17 +36,19 @@ const TrapHost = defineComponent({
     if (this.props.variant === 'zero') {
       return h('div', { ref: 'panel', class: 'panel' }, [h('span', 'no focusable here')])
     }
+    // 3 个可 focus 按钮:first / mid / last;edge variant 让边界元素被 hidden/disabled
+    // 排除,从而验证 Tab/Shift+Tab 真的跳到相邻 enabled 元素(而不是回到自己)。
     return h('div', { ref: 'panel', class: 'panel' }, [
-      h('button', { ref: 'first', 'data-id': 'first' }, 'first'),
       h('button', {
-        'data-id': 'mid',
-        hidden: this.props.variant === 'hidden' ? true : undefined,
-      }, 'mid'),
+        ref: 'first',
+        'data-id': 'first',
+        hidden: this.props.variant === 'edge-hidden' ? true : undefined,
+      }, 'first'),
+      h('button', { 'data-id': 'mid' }, 'mid'),
       h('button', {
-        'data-id': 'disabled',
-        disabled: this.props.variant === 'disabled' ? true : undefined,
-      }, 'disabled'),
-      h('button', { 'data-id': 'last' }, 'last'),
+        'data-id': 'last',
+        disabled: this.props.variant === 'edge-disabled' ? true : undefined,
+      }, 'last'),
     ])
   },
 })
@@ -120,38 +123,51 @@ describe('useFocusTrap', () => {
     wrapper.unmount()
   })
 
-  it('disabled 元素被排除出 focusable 循环', async () => {
-    const wrapper = mount(TrapHost, { props: { open: true, variant: 'disabled' }, attachTo: document.body })
+  it('disabled 边界元素被排除:last disabled → Shift+Tab from first 落到 mid;Tab from mid 循环到 first', async () => {
+    const wrapper = mount(TrapHost, { props: { open: true, variant: 'edge-disabled' }, attachTo: document.body })
     await flush()
 
-    // mid 存在但不 disabled(mid 不是 disabled variant 变的);disabled variant 仅让 data-id="disabled" 那个 disabled
-    // Tab 从 mid 应该跳过 disabled 到 last。用 focus mid,Tab,期望 last。
+    const first = document.querySelector('[data-id="first"]') as HTMLElement
     const mid = document.querySelector('[data-id="mid"]') as HTMLElement
+    const last = document.querySelector('[data-id="last"]') as HTMLElement
+    expect((last as HTMLButtonElement).disabled).toBe(true)
+
+    // Shift+Tab from first:应落到 mid(disabled last 被排除,mid 成为循环的"last enabled")
+    first.focus()
+    tabHelper(true)
+    await flush()
+    expect(document.activeElement).toBe(mid)
+
+    // Tab from mid:mid 是最后一个 enabled focusable → 循环回 first(不到 disabled last)
     mid.focus()
     tabHelper(false)
     await flush()
-    // 因为 mid 之后是 disabled(排除)再 last;浏览器 native Tab 会自动跳,
-    // 但 trap 只在末尾拦截;happy-dom 里 mid Tab 自然到 last(native),trap 不干预。
-    // 关键验证:从 last 再 Tab → 循环回 first,不会停在 disabled。
-    const last = document.querySelector('[data-id="last"]') as HTMLElement
-    last.focus()
-    tabHelper(false)
-    await flush()
-    const first = document.querySelector('[data-id="first"]') as HTMLElement
     expect(document.activeElement).toBe(first)
+
     wrapper.unmount()
   })
 
-  it('hidden 元素被排除', async () => {
-    const wrapper = mount(TrapHost, { props: { open: true, variant: 'hidden' }, attachTo: document.body })
+  it('hidden 边界元素被排除:first hidden → Tab from last 落到 mid;Shift+Tab from mid 循环到 last', async () => {
+    const wrapper = mount(TrapHost, { props: { open: true, variant: 'edge-hidden' }, attachTo: document.body })
     await flush()
 
+    const first = document.querySelector('[data-id="first"]') as HTMLElement
+    const mid = document.querySelector('[data-id="mid"]') as HTMLElement
     const last = document.querySelector('[data-id="last"]') as HTMLElement
+    expect(first.hasAttribute('hidden')).toBe(true)
+
+    // Tab from last:应落到 mid(hidden first 被排除,mid 成为循环的"first enabled")
     last.focus()
     tabHelper(false)
     await flush()
-    const first = document.querySelector('[data-id="first"]') as HTMLElement
-    expect(document.activeElement).toBe(first)
+    expect(document.activeElement).toBe(mid)
+
+    // Shift+Tab from mid:mid 是第一个 enabled focusable → 循环回 last(不到 hidden first)
+    mid.focus()
+    tabHelper(true)
+    await flush()
+    expect(document.activeElement).toBe(last)
+
     wrapper.unmount()
   })
 
