@@ -19,6 +19,14 @@ const ui = useUiStore()
 const auth = useAuthStore()
 
 const to = ref('')
+/**
+ * CC(CC-only):
+ * - 收起态(showCc=false)不清 model,一次 draft 生命周期内可反复隐藏/展开
+ * - prefill.cc 非空时 composeOpen watch 自动展开
+ * - 隐藏字段含值时 send 依然带 cc,不会因 UI 收起而偷偷丢字段
+ */
+const cc = ref('')
+const showCc = ref(false)
 const subject = ref('')
 const body = ref('') // HTML 富文本内容
 const sending = ref(false)
@@ -62,6 +70,8 @@ let hasDraftToRestore = ref(false)
 
 interface DraftData {
   to: string
+  /** CC(CC-only):localStorage 本地草稿,保留 CC 逗号分隔字符串 */
+  cc?: string
   subject: string
   body: string
   inReplyToId?: string
@@ -72,7 +82,8 @@ function saveDraftToLocal() {
   const bodyHasContent = editorRef.value
     ? !editorRef.value.isEmpty()
     : !!body.value.replace(/<[^>]*>/g, '').trim()
-  const hasContent = to.value.trim() || subject.value.trim() || bodyHasContent
+  const hasContent =
+    to.value.trim() || cc.value.trim() || subject.value.trim() || bodyHasContent
   if (!hasContent) {
     localStorage.removeItem(DRAFT_KEY)
     draftStatus.value = 'idle'
@@ -81,6 +92,7 @@ function saveDraftToLocal() {
   draftStatus.value = 'saving'
   const draft: DraftData = {
     to: to.value,
+    cc: cc.value || undefined,
     subject: subject.value,
     body: body.value,
     inReplyToId: inReplyToId.value,
@@ -110,6 +122,8 @@ function restoreDraft() {
   const draft = loadDraftFromLocal()
   if (draft) {
     to.value = draft.to
+    cc.value = draft.cc ?? ''
+    showCc.value = !!cc.value
     subject.value = draft.subject
     body.value = draft.body
     inReplyToId.value = draft.inReplyToId
@@ -163,6 +177,9 @@ watch(() => ui.composeOpen, async (open) => {
   const prefill = ui.composePrefill
   if (prefill) {
     to.value = prefill.to ?? ''
+    // CC:prefill.cc 并入既有 reset,非空自动展开
+    cc.value = prefill.cc ?? ''
+    showCc.value = !!cc.value
     subject.value = prefill.subject ?? ''
     body.value = plainToHtml(prefill.body ?? '')
     inReplyToId.value = prefill.inReplyToId
@@ -190,6 +207,8 @@ watch(() => ui.composeOpen, async (open) => {
 
 function reset() {
   to.value = ''
+  cc.value = ''
+  showCc.value = false
   subject.value = ''
   body.value = ''
   error.value = ''
@@ -264,6 +283,8 @@ async function saveServerDraft() {
   try {
     await emailApi.saveDraft({
       to: parseRecipients(to.value),
+      // CC:即使 UI 收起(showCc=false),含值时依然带 cc — 隐藏字段不偷偷丢
+      cc: parseRecipients(cc.value),
       subject: subject.value,
       html_body: DOMPurify.sanitize(body.value),
       text_body: editorRef.value?.getText() ?? '',
@@ -295,9 +316,12 @@ async function handleSend() {
   try {
     const htmlBody = DOMPurify.sanitize(body.value)
     const textBody = editorRef.value?.getText() ?? ''
-    // 撤回时回填撰写框用的快照(发送前捕获,含附件)
+    // 撤回时回填撰写框用的快照(发送前捕获,含附件、CC)
+    // CC:snapshot 直接读 cc raw 字符串;useUndoSend 无 CC 专用逻辑,
+    // 通过 ComposePrefill 承载,cancel restore 时 composeOpen watch 自动展开 CC。
     const snapshot = {
       to: to.value,
+      cc: cc.value || undefined,
       subject: subject.value,
       body: body.value,
       inReplyToId: inReplyToId.value,
@@ -305,6 +329,8 @@ async function handleSend() {
     }
     const resp = await emailApi.sendEmail({
       to: recipients,
+      // CC:即使 UI 收起,含值时依然发出 cc — 不因收起而偷偷丢字段
+      cc: parseRecipients(cc.value),
       subject: subject.value,
       html_body: htmlBody,
       text_body: textBody,
@@ -392,6 +418,33 @@ async function handleSend() {
                 placeholder="recipient@example.com"
                 @keydown.enter.prevent
               />
+              <!-- CC-only:Cc 展开链接;收起态不清 model,反复切换保留值 -->
+              <button
+                v-if="!showCc"
+                type="button"
+                class="compose-cc-toggle"
+                @click="showCc = true"
+              >
+                Cc
+              </button>
+            </div>
+
+            <div v-if="showCc" class="compose-field">
+              <span class="compose-label">Cc</span>
+              <input
+                v-model="cc"
+                class="compose-input"
+                placeholder="cc@example.com"
+                @keydown.enter.prevent
+              />
+              <button
+                type="button"
+                class="compose-cc-toggle"
+                title="Hide Cc(值将保留)"
+                @click="showCc = false"
+              >
+                Hide
+              </button>
             </div>
 
             <div class="compose-field">
@@ -601,6 +654,26 @@ async function handleSend() {
   font-family: var(--font);
 }
 .compose-input::placeholder { color: var(--c-t4); }
+
+/* CC-only:Cc 展开/收起链接,与既有 compose-field 高度对齐,
+   低调 subtle 风格与 draft-* / send 按钮语义区分开。 */
+.compose-cc-toggle {
+  flex-shrink: 0;
+  border: none;
+  background: none;
+  padding: 0 var(--sp-2, 8px);
+  color: var(--c-t3);
+  font-size: 12px;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: color var(--t-fast, 0.12s);
+}
+.compose-cc-toggle:hover { color: var(--c-t1); }
+.compose-cc-toggle:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+  border-radius: var(--r-2, 6px);
+}
 
 .compose-body {
   flex: 1;

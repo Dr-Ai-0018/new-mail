@@ -4,6 +4,12 @@ import type { NavMode, ThemeMode, AttachmentUpload } from '@/types'
 
 export interface ComposePrefill {
   to?: string
+  /**
+   * CC(CC-only):逗号分隔字符串,与 to 同风格;
+   * 由 ComposeModal 的 parseRecipients 转 EmailRecipient[]。
+   * BCC 暂不实现,需求明确扩展范围前不实现。
+   */
+  cc?: string
   subject?: string
   body?: string
   inReplyToId?: string

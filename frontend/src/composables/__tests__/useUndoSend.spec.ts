@@ -78,4 +78,43 @@ describe('useUndoSend', () => {
     expect(useUiStore().composePrefill).toEqual(snapshot)
     expect(useUiStore().composeOpen).toBe(true)
   })
+
+  it('CC 通过 ComposePrefill 承载:track 保留、cancel restore 完整回填(CC-only)', async () => {
+    vi.mocked(emailApi.cancelOutbox).mockResolvedValueOnce({
+      status: 'cancelled',
+      outboxId: 'out-cc',
+      // 后端 canonical cc 与本地 snapshot 可能有 name normalize 差异;恢复时
+      // **不覆盖本地 snapshot** — 只保留 track 时的 raw 字符串。
+      message: {
+        to: [{ email: 'to@x.y' }],
+        cc: [{ email: 'server-normalized-cc@x.y', name: 'Normalized' }],
+        bcc: [],
+        subject: '',
+        textBody: '',
+        htmlBody: '',
+      },
+    })
+    const undo = useUndoSend()
+    const snapshot = {
+      to: 'to@x.y',
+      cc: 'raw-cc1@x.y, raw-cc2@x.y',
+      subject: 'CC restore test',
+      body: '<p>hi</p>',
+    }
+    undo.track({
+      outboxId: 'out-cc',
+      sendAt: new Date(Date.now() + 5000).toISOString(),
+      snapshot,
+    })
+
+    // track 时 snapshot 里 cc 原样保留
+    expect(undo.pending.value[0]?.snapshot.cc).toBe('raw-cc1@x.y, raw-cc2@x.y')
+
+    await undo.cancel('out-cc')
+
+    // restore 通过 openComposeWith 走既有 composeOpen watch 路径;
+    // composePrefill.cc 是本地 snapshot 的原始值,不被 cancel response 覆盖
+    expect(useUiStore().composePrefill).toEqual(snapshot)
+    expect(useUiStore().composePrefill?.cc).toBe('raw-cc1@x.y, raw-cc2@x.y')
+  })
 })

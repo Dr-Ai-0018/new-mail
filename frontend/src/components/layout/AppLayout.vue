@@ -10,11 +10,13 @@ import CommandPalette from './CommandPalette.vue'
 import ShortcutsHelp from './ShortcutsHelp.vue'
 import { useUiStore } from '@/stores/ui'
 import { useEmailStore } from '@/stores/email'
+import { useAuthStore } from '@/stores/auth'
 import { useAppearancePrefs } from '@/composables/useAppearancePrefs'
 import { useSettings } from '@/composables/useSettings'
 
 const ui = useUiStore()
 const emailStore = useEmailStore()
+const auth = useAuthStore()
 const router = useRouter()
 const { toggleNavMode, toggleTheme } = useAppearancePrefs()
 const { settings } = useSettings()
@@ -214,20 +216,35 @@ function handleKeydown(e: KeyboardEvent) {
     return
   }
 
-  // a → 全部回复（Reply All）
+  // a → 全部回复(Reply All)
+  // CC-only:按 case-insensitive 排除自己 + 排除已在新 To 的地址 +
+  // dedupe;修正原逻辑"把 from+to+cc 一股脑塞进 to"的 bug。
+  // to = 原 from(通常一个);cc = 原 to + cc,滤掉自己和已在新 to 的地址。
   if (key === 'a') {
     const email = emailStore.selectedEmail
     if (!email) return
     e.preventDefault()
-    const allRecipients = [
-      ...(email.from ?? []),
-      ...(email.to ?? []),
-      ...(email.cc ?? []),
-    ].map((r) => r.email).filter(Boolean).join(', ')
+    const meLc = (auth.userEmail || '').toLowerCase()
+    const fromAddrs = (email.from ?? []).map((r) => r.email).filter(Boolean)
+    const toStr = fromAddrs.join(', ')
+    const toLcSet = new Set(fromAddrs.map((a) => a.toLowerCase()))
+    const seenLc = new Set<string>()
+    const ccList: string[] = []
+    for (const r of [...(email.to ?? []), ...(email.cc ?? [])]) {
+      const addr = r.email
+      if (!addr) continue
+      const lc = addr.toLowerCase()
+      if (lc === meLc) continue        // 排除自己(case-insensitive)
+      if (toLcSet.has(lc)) continue    // 排除已在新 To 的地址
+      if (seenLc.has(lc)) continue     // dedupe
+      seenLc.add(lc)
+      ccList.push(addr)
+    }
     const textBody = getPlainBody(email)
     const quoted = textBody.split('\n').map((l: string) => `> ${l}`).join('\n')
     ui.openComposeWith({
-      to: allRecipients,
+      to: toStr,
+      cc: ccList.join(', '),
       subject: `Re: ${email.subject ?? ''}`,
       body: `\n\n--- Original Message ---\n${quoted}`,
       inReplyToId: email.id,
