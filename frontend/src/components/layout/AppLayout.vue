@@ -102,7 +102,7 @@ function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     disarmG()
     if (ui.zenMode) { ui.zenMode = false; return }
-    if (ui.listDrawerOpen) { ui.listDrawerOpen = false; return }
+    if (ui.listDrawerOpen) { ui.closeListDrawer(); return }
     if (ui.cardViewOpen) { ui.cardViewOpen = false; return }
     ui.closeAllOverlays()
     return

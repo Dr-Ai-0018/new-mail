@@ -9,10 +9,29 @@ import CardView from '@/components/email/CardView.vue'
 import { senderColor, senderColorSoft, senderHue } from '@/composables/useSenderColor'
 import { registerScrollContainer } from '@/composables/useDockScroll'
 import { prefersReducedMotion } from '@/composables/useReducedMotion'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 const route = useRoute()
 const emailStore = useEmailStore()
 const ui = useUiStore()
+
+// drawer focus:抽屉 focus trap。
+// - initialFocus = .ld-close(唯一 button;.ld-search 是 palette 触发 div,不可 focus)
+// - disabled 当 focusIntent === 'hover' 时:hover 打开抽屉不抢焦点,允许鼠标继续用其他 UI
+// - 选邮件关抽屉时 store 已置 suppressNextDrawerRestore,useFocusTrap 走 pop-with-suppress
+//   路径不 restore,焦点交给 EmailDetail onMounted 到 .rd-subj[tabindex=-1]
+const drawerRef = ref<HTMLElement | null>(null)
+const ldCloseRef = ref<HTMLElement | null>(null)
+const drawerFocusDisabled = computed(() => ui.listDrawerFocusIntent === 'hover')
+useFocusTrap(
+  drawerRef,
+  computed(() => ui.listDrawerOpen),
+  {
+    initialFocus: ldCloseRef,
+    disabled: drawerFocusDisabled,
+    suppressRestore: computed(() => ui.suppressNextDrawerRestore),
+  },
+)
 
 const folderRoleMap: Record<string, string> = {
   inbox: 'inbox', sent: 'sent', drafts: 'drafts',
@@ -78,9 +97,14 @@ watch(currentFolder, (folder) => { loadFolder(folder).catch(() => undefined) })
 // ── 舞台逻辑 ──
 
 // 选中邮件后自动关闭列表抽屉
+// drawer focus:抽屉打开状态下选邮件,通过 suppressRestore=true 告诉
+// useFocusTrap 不 restore 到抽屉外的 caller;焦点由 EmailDetail onMounted 接管
+// 到 .rd-subj[tabindex=-1]。
 watch(() => emailStore.selectedEmail, (email) => {
   if (email) {
-    ui.listDrawerOpen = false
+    if (ui.listDrawerOpen) {
+      ui.closeListDrawer({ suppressRestore: true })
+    }
     const from = email.from?.[0]
     ui.openTab({
       id: email.id,
@@ -384,7 +408,7 @@ function onCardSelect(tabId: string) {
     <div class="stage-ambient" />
 
     <!-- 左边缘触发区 + 引导图标 -->
-    <div class="list-trigger" @mouseenter="ui.listDrawerOpen = true">
+    <div class="list-trigger" @mouseenter="ui.openListDrawer('hover')">
       <div v-if="!ui.listDrawerOpen" class="trigger-hint">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <polyline points="9 18 15 12 9 6" />
@@ -394,12 +418,12 @@ function onCardSelect(tabId: string) {
 
     <!-- 浮动列表抽屉 -->
     <Transition name="drawer">
-      <div v-if="ui.listDrawerOpen" class="list-drawer" :class="{ 'dock-mode': ui.navMode === 'dock' }">
+      <div v-if="ui.listDrawerOpen" ref="drawerRef" class="list-drawer" :class="{ 'dock-mode': ui.navMode === 'dock' }">
         <div class="ld-head">
           <div class="ld-title-row">
             <h2 class="ld-title">{{ folderTitle }}</h2>
             <span v-if="unreadCount" class="ld-badge">{{ unreadCount }}</span>
-            <button class="ld-close" @click="ui.listDrawerOpen = false" title="Close">
+            <button ref="ldCloseRef" class="ld-close" @click="ui.closeListDrawer()" title="Close">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
               </svg>
@@ -424,7 +448,7 @@ function onCardSelect(tabId: string) {
 
     <!-- 列表遮罩 -->
     <Transition name="fade">
-      <div v-if="ui.listDrawerOpen" class="list-backdrop" @click="ui.listDrawerOpen = false" />
+      <div v-if="ui.listDrawerOpen" class="list-backdrop" @click="ui.closeListDrawer()" />
     </Transition>
 
     <!-- 标签栏 -->

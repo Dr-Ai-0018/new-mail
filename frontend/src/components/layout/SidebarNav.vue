@@ -58,7 +58,7 @@ function handleNav(item: { key: string; role?: string; disabled?: boolean; route
   if (item.key === 'starred') {
     emailStore.selectStarred()
     router.push('/mail/starred')
-    ui.listDrawerOpen = true
+    ui.openListDrawer('action')
     return
   }
   if (item.role) {
@@ -66,7 +66,7 @@ function handleNav(item: { key: string; role?: string; disabled?: boolean; route
     if (mb) {
       emailStore.selectMailbox(mb.id)
       router.push(`/mail/${item.key}`)
-      ui.listDrawerOpen = true
+      ui.openListDrawer('action')
     }
   }
 }

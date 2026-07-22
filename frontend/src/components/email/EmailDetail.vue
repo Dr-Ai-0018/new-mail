@@ -19,6 +19,16 @@ const toast = useToast()
 const profileOpen = ref(false)
 const profileRef = ref<HTMLElement | null>(null)
 
+// drawer focus:选邮件关抽屉时 ui.suppressNextDrawerRestore=true,
+// useFocusTrap 会跳过 restore;此处接管焦点到 .rd-subj[tabindex=-1]。
+// subjRef 每次 EmailDetail 挂载(:key=email.id)都会重新绑定,watch 首次触发 = 挂载。
+const subjRef = ref<HTMLElement | null>(null)
+watch(subjRef, (el) => {
+  if (el && ui.suppressNextDrawerRestore) {
+    el.focus()
+  }
+})
+
 function toggleProfile() {
   profileOpen.value = !profileOpen.value
 }
@@ -427,7 +437,7 @@ onUnmounted(() => {
     </header>
 
     <article class="rd">
-    <h1 class="rd-subj">{{ email.subject || '(no subject)' }}</h1>
+    <h1 ref="subjRef" class="rd-subj" tabindex="-1">{{ email.subject || '(no subject)' }}</h1>
 
     <div class="rd-meta">
       <div class="rd-avatar">{{ senderInitials }}</div>
@@ -779,6 +789,10 @@ onUnmounted(() => {
   letter-spacing: -0.4px;
   margin-bottom: var(--sp-6, 24px);
 }
+/* drawer focus:subj 是 tabindex="-1" 的 script focus 目标(选邮件关
+   抽屉后接管焦点);不在 Tab 序里,也不需 focus 视觉环。 */
+.rd-subj:focus { outline: none; }
+.rd-subj:focus-visible { outline: none; }
 
 .rd-meta {
   display: flex;

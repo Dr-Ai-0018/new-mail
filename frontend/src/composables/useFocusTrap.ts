@@ -175,6 +175,13 @@ function restoreFocus(previouslyFocused: HTMLElement | null) {
 
 export interface UseFocusTrapOptions {
   initialFocus?: Ref<HTMLElement | null>
+  /** 为 true 时,即使 isOpenRef=true 也不激活 trap(供 drawer hover 打开使用) */
+  disabled?: Ref<boolean>
+  /**
+   * 为 true 时,unmount 走"不 restore"路径 —— 焦点交给下游(drawer focus 选邮件关抽屉场景,
+   * EmailDetail onMounted 接管到 .rd-subj)。flag 由 caller 负责在下一次 open 时清。
+   */
+  suppressRestore?: Ref<boolean>
 }
 
 export function useFocusTrap(
@@ -213,19 +220,24 @@ export function useFocusTrap(
     // 清理自身 inert(可能残留),再同步全栈状态。
     removed.entry.panelEl.toggleAttribute('inert', false)
     syncInertState()
-    if (removed.wasTop) {
+    const suppress = options.suppressRestore?.value ?? false
+    if (removed.wasTop && !suppress) {
       restoreFocus(removed.entry.previouslyFocused)
     }
     maybeRemoveDocumentListener()
   }
 
-  // 挂载时如果已 open,立刻 mount;否则只走后续 watch。
+  // effective open = isOpenRef && !disabled;disabled 由 drawer focus(drawer hover)使用,
+  // hover 打开抽屉不激活 trap,让鼠标浏览不抢焦点。
+  const effectiveOpen = () => isOpenRef.value && !(options.disabled?.value ?? false)
+
+  // 挂载时如果已 effectiveOpen,立刻 mount;否则只走后续 watch。
   onMounted(() => {
-    if (isOpenRef.value) mount()
+    if (effectiveOpen()) mount()
   })
 
   watch(
-    isOpenRef,
+    effectiveOpen,
     (open, prev) => {
       if (open === prev) return
       if (open) mount()

@@ -142,6 +142,76 @@ describe('ui store', () => {
     })
   })
 
+  describe('list drawer focus intent (drawer focus · )', () => {
+    it('openListDrawer 三种 intent 都会 open + 记 intent', () => {
+      const store = useUiStore()
+      store.openListDrawer('keyboard')
+      expect(store.listDrawerOpen).toBe(true)
+      expect(store.listDrawerFocusIntent).toBe('keyboard')
+
+      store.closeListDrawer()
+      store.openListDrawer('action')
+      expect(store.listDrawerFocusIntent).toBe('action')
+
+      store.closeListDrawer()
+      store.openListDrawer('hover')
+      expect(store.listDrawerFocusIntent).toBe('hover')
+    })
+
+    it('closeListDrawer 清 intent 为 null', () => {
+      const store = useUiStore()
+      store.openListDrawer('keyboard')
+      expect(store.listDrawerFocusIntent).toBe('keyboard')
+      store.closeListDrawer()
+      expect(store.listDrawerOpen).toBe(false)
+      expect(store.listDrawerFocusIntent).toBeNull()
+    })
+
+    it('closeListDrawer({suppressRestore:true}) 设置 flag,openListDrawer 下次清 flag', () => {
+      const store = useUiStore()
+      store.openListDrawer('keyboard')
+      // 模拟选邮件关抽屉
+      store.closeListDrawer({ suppressRestore: true })
+      expect(store.suppressNextDrawerRestore).toBe(true)
+
+      // 下次 open 清 flag(避免污染下次非 suppress 关闭的 restore 判定)
+      store.openListDrawer('hover')
+      expect(store.suppressNextDrawerRestore).toBe(false)
+    })
+
+    it('closeListDrawer 默认(不带 suppressRestore)不改 flag', () => {
+      const store = useUiStore()
+      // 手动设 flag 为 true 模拟异常场景
+      store.suppressNextDrawerRestore = true
+      store.openListDrawer('keyboard')
+      // open 清 flag(见上一测试)
+      expect(store.suppressNextDrawerRestore).toBe(false)
+      store.closeListDrawer() // 默认不带 suppressRestore
+      expect(store.suppressNextDrawerRestore).toBe(false)
+    })
+
+    it('toggleListDrawer 兼容旧路径:未 open 时按 keyboard intent 打开', () => {
+      const store = useUiStore()
+      expect(store.listDrawerOpen).toBe(false)
+      store.toggleListDrawer()
+      expect(store.listDrawerOpen).toBe(true)
+      expect(store.listDrawerFocusIntent).toBe('keyboard')
+      store.toggleListDrawer()
+      expect(store.listDrawerOpen).toBe(false)
+      expect(store.listDrawerFocusIntent).toBeNull()
+    })
+
+    it('reset 清全部 drawer 相关状态', () => {
+      const store = useUiStore()
+      store.openListDrawer('action')
+      store.suppressNextDrawerRestore = true
+      store.reset()
+      expect(store.listDrawerOpen).toBe(false)
+      expect(store.listDrawerFocusIntent).toBeNull()
+      expect(store.suppressNextDrawerRestore).toBe(false)
+    })
+  })
+
   describe('localStorage restore', () => {
     it('should restore theme from localStorage', () => {
       localStorage.setItem('kb-theme', 'dark')

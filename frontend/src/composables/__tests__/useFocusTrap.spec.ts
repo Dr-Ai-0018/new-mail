@@ -22,13 +22,25 @@ const TrapHost = defineComponent({
     withInitial: { type: Boolean, default: true },
     // normal | zero | edge-disabled(last disabled)| edge-hidden(first hidden)
     variant: { type: String, default: 'normal' },
+    /** drawer focus:trap disabled(hover-open 场景),trap 不 mount */
+    disabled: { type: Boolean, default: false },
+    /** drawer focus:关闭时 suppress restore(选邮件关抽屉场景) */
+    suppress: { type: Boolean, default: false },
   },
   setup(props) {
     const panel = ref<HTMLElement | null>(null)
     const first = ref<HTMLElement | null>(null)
     const openRef = ref(props.open)
+    const disabledRef = ref(props.disabled)
+    const suppressRef = ref(props.suppress)
     watch(() => props.open, (v) => { openRef.value = v })
-    useFocusTrap(panel, openRef, props.withInitial ? { initialFocus: first } : {})
+    watch(() => props.disabled, (v) => { disabledRef.value = v })
+    watch(() => props.suppress, (v) => { suppressRef.value = v })
+    useFocusTrap(panel, openRef, {
+      initialFocus: props.withInitial ? first : undefined,
+      disabled: disabledRef,
+      suppressRestore: suppressRef,
+    })
     return { panel, first, props }
   },
   render() {
@@ -255,6 +267,58 @@ describe('useFocusTrap', () => {
 
     wrapperA.unmount()
     wrapperB.unmount()
+  })
+
+  it('disabled=true 时 trap 不激活:open 但焦点保留 caller,无 inert,无 tabindex 兜底', async () => {
+    const wrapper = mount(TrapHost, {
+      props: { open: true, disabled: true },
+      attachTo: document.body,
+    })
+    await flush()
+    // caller 依然是 activeElement,initialFocus 未被移入
+    expect(document.activeElement).toBe(caller)
+    const panel = document.querySelector('.panel') as HTMLElement
+    expect(panel.hasAttribute('inert')).toBe(false)
+    // panel 未被兜底 tabindex(zero-focusable 分支不该被走)
+    expect(panel.hasAttribute('tabindex')).toBe(false)
+
+    // 动态解除 disabled → 应即时抢焦点到 first
+    await wrapper.setProps({ disabled: false })
+    await flush()
+    const first = document.querySelector('[data-id="first"]') as HTMLElement
+    expect(document.activeElement).toBe(first)
+
+    wrapper.unmount()
+  })
+
+  it('suppressRestore=true 时关闭不 restore caller:焦点保留在原处', async () => {
+    const wrapper = mount(TrapHost, {
+      props: { open: true, suppress: true },
+      attachTo: document.body,
+    })
+    await flush()
+    const first = document.querySelector('[data-id="first"]') as HTMLElement
+    expect(document.activeElement).toBe(first)
+
+    // 关闭 → useFocusTrap 读到 suppressRestore=true,跳过 restore
+    // caller focused 状态本已被 initial focus 抢走,不再回来
+    await wrapper.setProps({ open: false })
+    await flush()
+    // caller 依然在 DOM,但焦点没回来(浏览器把 focus 交给 body 因为原 first 已卸载)
+    expect(document.activeElement).not.toBe(caller)
+    wrapper.unmount()
+  })
+
+  it('suppressRestore=false(默认)时关闭正常 restore caller', async () => {
+    const wrapper = mount(TrapHost, {
+      props: { open: true },
+      attachTo: document.body,
+    })
+    await flush()
+    await wrapper.setProps({ open: false })
+    await flush()
+    expect(document.activeElement).toBe(caller)
+    wrapper.unmount()
   })
 
   it('非栈顶 dialog 用 inert 隔离:开 A → 开 B → A panel 有 inert,B 无;关 B 后 A 无 inert', async () => {
