@@ -42,8 +42,9 @@ const RichTextEditorStub = {
   },
 }
 
-function mountModal() {
+function mountModal(extra?: { attachTo?: Element | string }) {
   return mount(ComposeModal, {
+    ...(extra?.attachTo ? { attachTo: extra.attachTo } : {}),
     global: {
       stubs: {
         Teleport: true,
@@ -356,7 +357,7 @@ describe('ComposeModal', () => {
   })
 
   describe('CC field (CC-only)', () => {
-    it('默认折叠:不显示 Cc 输入,只显示 Cc 展开链接', async () => {
+    it('默认折叠:不显示 Cc 输入,只显示 disclosure button 文本 "Cc" + aria-expanded=false', async () => {
       const ui = useUiStore()
       ui.composeOpen = true
       const wrapper = mountModal()
@@ -369,17 +370,29 @@ describe('ComposeModal', () => {
       const toggle = wrapper.find('.compose-cc-toggle')
       expect(toggle.exists()).toBe(true)
       expect(toggle.text()).toBe('Cc')
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(toggle.attributes('aria-controls')).toBe('compose-cc-field')
     })
 
-    it('点 Cc 链接展开 Cc 输入行,再点 Hide 收起但 model 保留', async () => {
+    it('点 Cc 展开:同一 disclosure button 变文本 Hide + aria-expanded=true;再点收起但 model 保留(hardening:同一按钮,不掉焦点)', async () => {
       const ui = useUiStore()
       ui.composeOpen = true
       const wrapper = mountModal()
       await nextTick()
 
+      const toggle = wrapper.find('.compose-cc-toggle')
+
       // 展开
-      await wrapper.find('.compose-cc-toggle').trigger('click')
+      await toggle.trigger('click')
       await nextTick()
+
+      // 同一 button 依然存在(未被 v-if 换掉,焦点不掉)
+      expect(wrapper.find('.compose-cc-toggle').text()).toBe('Hide')
+      expect(wrapper.find('.compose-cc-toggle').attributes('aria-expanded')).toBe('true')
+
+      // CC field 有正确 id
+      expect(wrapper.find('#compose-cc-field').exists()).toBe(true)
+
       let ccInput = wrapper
         .findAll('.compose-input')
         .find((i) => (i.element as HTMLInputElement).placeholder === 'cc@example.com')
@@ -388,12 +401,12 @@ describe('ComposeModal', () => {
       // 输入值
       await ccInput!.setValue('cc1@example.com, cc2@example.com')
 
-      // 收起 → cc input 从 DOM 移除,但 model 保留
-      const hideBtn = wrapper.findAll('.compose-cc-toggle').find((b) => b.text() === 'Hide')
-      expect(hideBtn).toBeTruthy()
-      await hideBtn!.trigger('click')
+      // 收起 → cc input 从 DOM 移除,但 model 保留;button 依然存在
+      await wrapper.find('.compose-cc-toggle').trigger('click')
       await nextTick()
 
+      expect(wrapper.find('.compose-cc-toggle').text()).toBe('Cc')
+      expect(wrapper.find('.compose-cc-toggle').attributes('aria-expanded')).toBe('false')
       const hiddenCheck = wrapper
         .findAll('.compose-input')
         .find((i) => (i.element as HTMLInputElement).placeholder === 'cc@example.com')
@@ -406,6 +419,27 @@ describe('ComposeModal', () => {
         .findAll('.compose-input')
         .find((i) => (i.element as HTMLInputElement).placeholder === 'cc@example.com')
       expect((ccInput!.element as HTMLInputElement).value).toBe('cc1@example.com, cc2@example.com')
+    })
+
+    it('展开 Cc 后焦点转到 CC input(hardening:防止焦点掉 BODY)', async () => {
+      const ui = useUiStore()
+      ui.composeOpen = true
+      const wrapper = mountModal({ attachTo: document.body })
+      await nextTick()
+
+      const toggle = wrapper.find('.compose-cc-toggle')
+      await toggle.trigger('click')
+      await nextTick()
+      await nextTick()
+
+      const ccInput = wrapper
+        .findAll('.compose-input')
+        .find((i) => (i.element as HTMLInputElement).placeholder === 'cc@example.com')
+      expect(ccInput).toBeTruthy()
+      // 焦点已转到 CC input(不是 BODY,不是原 button)
+      expect(document.activeElement).toBe(ccInput!.element)
+
+      wrapper.unmount()
     })
 
     it('prefill.cc 非空时打开 Compose 自动展开 Cc 且 input 显示预填值', async () => {
@@ -483,6 +517,36 @@ describe('ComposeModal', () => {
           cc: [{ email: 'hidden-cc@x.y' }],
         }),
       )
+    })
+
+    it('only-cc 本地草稿:打开 Compose 显示 restore banner + 恢复后 Cc 自动展开(hardening)', async () => {
+      // To/Subject/Body 全空,只有 CC 的 draft — 此前会漏检测,不显示 banner
+      localStorage.setItem('kb-compose-draft', JSON.stringify({
+        to: '',
+        cc: 'only-cc@x.y',
+        subject: '',
+        body: '',
+        savedAt: Date.now(),
+      }))
+
+      const ui = useUiStore()
+      const wrapper = mountModal()
+      ui.composeOpen = true
+      await nextTick()
+      await nextTick()
+
+      // hardening:only-cc 也算 hasContent → banner 出现
+      expect(wrapper.find('.draft-banner').exists()).toBe(true)
+
+      // 点 Restore → cc + showCc 恢复,展开显示
+      await wrapper.find('.draft-restore-btn').trigger('click')
+      await nextTick()
+
+      const ccInput = wrapper
+        .findAll('.compose-input')
+        .find((i) => (i.element as HTMLInputElement).placeholder === 'cc@example.com')
+      expect(ccInput).toBeTruthy()
+      expect((ccInput!.element as HTMLInputElement).value).toBe('only-cc@x.y')
     })
 
     it('local draft save + restore 覆盖 cc', async () => {

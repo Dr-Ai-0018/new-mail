@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onUnmounted, defineAsyncComponent } from 'vue'
+import { computed, nextTick, ref, watch, onUnmounted, defineAsyncComponent } from 'vue'
 import DOMPurify from 'dompurify'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
@@ -44,6 +44,18 @@ const toInputRef = ref<HTMLElement | null>(null)
 useFocusTrap(composeModalRef, computed(() => ui.composeOpen), {
   initialFocus: toInputRef,
 })
+
+// CC-only hardening:Cc disclosure button 保留同一个,
+// 避免展开/收起时 v-if 换 button 导致焦点掉 BODY;展开时 focus 转 CC input,
+// 收起时按钮依然存在,焦点自然保留。
+const ccInputRef = ref<HTMLElement | null>(null)
+async function toggleCc() {
+  showCc.value = !showCc.value
+  if (showCc.value) {
+    await nextTick()
+    ccInputRef.value?.focus()
+  }
+}
 
 /** 纯文本（回复/转发 prefill、草稿迁移）转成最简 HTML，保留换行 */
 function plainToHtml(text: string): string {
@@ -187,9 +199,9 @@ watch(() => ui.composeOpen, async (open) => {
     hasDraftToRestore.value = false
     allowSignature = true
   } else {
-    // 没有 prefill 时检查本地草稿
+    // 没有 prefill 时检查本地草稿(CC hardening:only-cc 草稿也应触发恢复入口)
     const draft = loadDraftFromLocal()
-    if (draft && (draft.to || draft.subject || draft.body)) {
+    if (draft && (draft.to || draft.cc || draft.subject || draft.body)) {
       hasDraftToRestore.value = true
     } else {
       allowSignature = true
@@ -418,33 +430,30 @@ async function handleSend() {
                 placeholder="recipient@example.com"
                 @keydown.enter.prevent
               />
-              <!-- CC-only:Cc 展开链接;收起态不清 model,反复切换保留值 -->
+              <!-- CC-only(hardening):同一个 disclosure button,
+                   避免 v-if 换按钮导致焦点掉 BODY;aria-expanded/aria-controls
+                   遵循 disclosure pattern;收起态不清 model,值保留。 -->
               <button
-                v-if="!showCc"
                 type="button"
                 class="compose-cc-toggle"
-                @click="showCc = true"
+                :aria-expanded="showCc"
+                aria-controls="compose-cc-field"
+                :title="showCc ? 'Hide Cc(值将保留)' : 'Show Cc'"
+                @click="toggleCc"
               >
-                Cc
+                {{ showCc ? 'Hide' : 'Cc' }}
               </button>
             </div>
 
-            <div v-if="showCc" class="compose-field">
+            <div v-if="showCc" id="compose-cc-field" class="compose-field">
               <span class="compose-label">Cc</span>
               <input
+                ref="ccInputRef"
                 v-model="cc"
                 class="compose-input"
                 placeholder="cc@example.com"
                 @keydown.enter.prevent
               />
-              <button
-                type="button"
-                class="compose-cc-toggle"
-                title="Hide Cc(值将保留)"
-                @click="showCc = false"
-              >
-                Hide
-              </button>
             </div>
 
             <div class="compose-field">
@@ -655,14 +664,15 @@ async function handleSend() {
 }
 .compose-input::placeholder { color: var(--c-t4); }
 
-/* CC-only:Cc 展开/收起链接,与既有 compose-field 高度对齐,
-   低调 subtle 风格与 draft-* / send 按钮语义区分开。 */
+/* CC-only hardening:Cc 展开/收起 disclosure button。
+   color 用 --c-t-meta(语义:secondary text 用 meta,--c-t3 留给
+   图标/装饰);暗色对比度 6.57:1,过 WCAG AA。 */
 .compose-cc-toggle {
   flex-shrink: 0;
   border: none;
   background: none;
   padding: 0 var(--sp-2, 8px);
-  color: var(--c-t3);
+  color: var(--c-t-meta);
   font-size: 12px;
   font-family: var(--font);
   cursor: pointer;
