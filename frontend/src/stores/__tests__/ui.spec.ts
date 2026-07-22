@@ -167,12 +167,26 @@ describe('ui store', () => {
       expect(store.listDrawerFocusIntent).toBeNull()
     })
 
-    it('closeListDrawer({suppressRestore:true}) 同时设两个一次性 flag', () => {
+    it('closeListDrawer({suppressRestore:true}) 从 keyboard/action intent → 同时设两个 flag', () => {
       const store = useUiStore()
       store.openListDrawer('keyboard')
-      // 模拟选邮件关抽屉
       store.closeListDrawer({ suppressRestore: true })
       expect(store.suppressNextDrawerRestore).toBe(true)
+      expect(store.pendingDetailFocusHandoff).toBe(true)
+
+      store.openListDrawer('action')
+      store.closeListDrawer({ suppressRestore: true })
+      expect(store.suppressNextDrawerRestore).toBe(true)
+      expect(store.pendingDetailFocusHandoff).toBe(true)
+    })
+
+    it('closeListDrawer({suppressRestore:true}) 从 hover intent → 只设 pendingDetailFocusHandoff(状态卫生)', () => {
+      const store = useUiStore()
+      store.openListDrawer('hover')
+      // hover 不激活 trap,useFocusTrap 无 entry → onSuppressConsumed 不会触发 →
+      // suppressNextDrawerRestore 若设 true 会悬空。故只设 pendingDetailFocusHandoff。
+      store.closeListDrawer({ suppressRestore: true })
+      expect(store.suppressNextDrawerRestore).toBe(false)
       expect(store.pendingDetailFocusHandoff).toBe(true)
     })
 

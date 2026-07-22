@@ -160,11 +160,18 @@ export const useUiStore = defineStore('ui', () => {
   /**
    * drawer focus:关闭抽屉;suppressRestore=true 时 useFocusTrap 跳过 restore caller,
    * 焦点由 EmailDetail 接管到 .rd-subj。两个消费者独立 read+clear 各自 flag。
+   *
+   * 状态卫生:hover 抽屉不激活 trap → useFocusTrap 没有
+   * entry → close 时 onSuppressConsumed 不会触发 → suppressNextDrawerRestore 会
+   * 悬空为 true。故 hover intent 下**只**设 pendingDetailFocusHandoff,不设
+   * suppressNextDrawerRestore,保持"两 flag 严格一次性消费"契约。
    */
   function closeListDrawer(options?: { suppressRestore?: boolean }) {
     if (options?.suppressRestore) {
-      suppressNextDrawerRestore.value = true
       pendingDetailFocusHandoff.value = true
+      if (listDrawerFocusIntent.value !== 'hover') {
+        suppressNextDrawerRestore.value = true
+      }
     }
     listDrawerOpen.value = false
     listDrawerFocusIntent.value = null

@@ -206,14 +206,25 @@ describe('ListDrawer focus-intent integration (drawer focus)', () => {
     ui.openListDrawer('hover')
     await flush()
     expect(document.activeElement).toBe(caller)
+    // hover 时 suppressNextDrawerRestore 不该有残留(状态卫生)
+    expect(ui.suppressNextDrawerRestore).toBe(false)
 
     // 用户从 hover 抽屉里选一封
     ui.closeListDrawer({ suppressRestore: true })
+    // hover 关闭后 useFocusTrap 无 entry → suppressNextDrawerRestore 不该被
+    // 设为 true(否则会悬空,因为不会有 onSuppressConsumed 被调用)
+    expect(ui.suppressNextDrawerRestore).toBe(false)
+    // pendingDetailFocusHandoff 仍需要设,由 EmailDetail 消费
+    expect(ui.pendingDetailFocusHandoff).toBe(true)
+
     await wrapper.setProps({ detailId: 'e1' })
     await flush()
     // subj 接管
     expect(document.activeElement).toBe(document.querySelector('.rd-subj'))
+    // Detail 消费后 flag 为 false
     expect(ui.pendingDetailFocusHandoff).toBe(false)
+    // suppressNextDrawerRestore 全程保持 false
+    expect(ui.suppressNextDrawerRestore).toBe(false)
 
     // 关邮件再直接点另一封
     await wrapper.setProps({ detailId: null })
