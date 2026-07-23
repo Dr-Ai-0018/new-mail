@@ -157,7 +157,13 @@ async def send_email(
         await safe_log_audit(
             db,
             action="email.send_scheduled",
-            detail={"subject": req.subject, "to_count": len(req.to), "outbox_id": outbox_id},
+            detail={
+                "subject": req.subject,
+                "to_count": len(req.to),
+                "cc_count": len(req.cc),
+                "bcc_count": len(req.bcc),
+                "outbox_id": outbox_id,
+            },
             user_id=user.id,
             commit=True,
         )
@@ -172,7 +178,13 @@ async def send_email(
     await safe_log_audit(
         db,
         action="email.send",
-        detail={"subject": req.subject, "to_count": len(req.to), "email_id": sent_email_id},
+        detail={
+            "subject": req.subject,
+            "to_count": len(req.to),
+            "cc_count": len(req.cc),
+            "bcc_count": len(req.bcc),
+            "email_id": sent_email_id,
+        },
         user_id=user.id,
         commit=True,
     )
@@ -230,9 +242,7 @@ async def batch_email_action(
             raise HTTPException(status_code=400, detail="target_mailbox_id is required for move")
         return await jmap.batch_move_like_action(req.ids, req.target_mailbox_id)
     if req.action == "archive":
-        archive_mailbox = await jmap.get_mailbox_by_role("archive")
-        if not archive_mailbox:
-            raise HTTPException(status_code=404, detail="Archive mailbox not found")
+        archive_mailbox = await jmap.ensure_mailbox_by_role("archive", "Archive")
         return await jmap.batch_move_like_action(req.ids, archive_mailbox["id"])
     if req.action == "delete":
         trash_mailbox = await jmap.get_mailbox_by_role("trash")
@@ -500,5 +510,5 @@ async def delete_email(
     jmap: JMAPClient = Depends(get_jmap_client),
     _: None = rate_limit("emails-delete", 60, 60, scope="user"),
 ):
-    """永久删除邮件"""
-    return await jmap.delete_email(email_id)
+    """将邮件移入垃圾桶；永久删除仅允许垃圾桶清理流程执行。"""
+    return await jmap.trash_email(email_id)

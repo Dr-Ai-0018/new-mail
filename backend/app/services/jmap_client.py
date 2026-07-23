@@ -772,26 +772,25 @@ class JMAPClient:
 
     async def archive_email(self, email_id: str) -> dict:
         """移动邮件到归档文件夹"""
-        mailboxes = await self.get_mailboxes()
-        archive_id = None
-        for mailbox in mailboxes:
-            if mailbox.get("role") == "archive":
-                archive_id = mailbox["id"]
-                break
-        if not archive_id:
-            raise JMAPError(
-                "未找到归档文件夹",
-                detail={"available_roles": [mailbox.get("role") for mailbox in mailboxes]},
-            )
+        archive_mailbox = await self.ensure_mailbox_by_role("archive", "Archive")
+        return await self._move_email_to_mailbox(email_id, archive_mailbox["id"])
 
+    async def trash_email(self, email_id: str) -> dict:
+        """Move an email to Trash without permanently destroying it."""
+        trash_mailbox = await self.get_mailbox_by_role("trash")
+        if not trash_mailbox:
+            raise JMAPError("未找到垃圾桶", detail={"role": "trash"})
+        return await self._move_email_to_mailbox(email_id, trash_mailbox["id"])
+
+    async def _move_email_to_mailbox(self, email_id: str, target_mailbox_id: str) -> dict:
         email = await self.get_email(email_id)
         if not email:
             raise JMAPError("邮件不存在", detail={"email_id": email_id}, status_code=404)
 
         mailbox_ids: dict[str, bool] = email.get("mailboxIds") or {}
-        updates = {f"mailboxIds/{archive_id}": True}
+        updates = {f"mailboxIds/{target_mailbox_id}": True}
         for mailbox_id, enabled in mailbox_ids.items():
-            if enabled and mailbox_id != archive_id:
+            if enabled and mailbox_id != target_mailbox_id:
                 updates[f"mailboxIds/{mailbox_id}"] = None
 
         return await self.update_email(email_id, updates)
@@ -842,6 +841,45 @@ class JMAPClient:
             if mailbox.get("role") == role:
                 return mailbox
         return None
+
+    async def ensure_mailbox_by_role(self, role: str, name: str) -> dict[str, Any]:
+        """Return a role mailbox, creating it when the upstream account lacks one."""
+        existing = await self.get_mailbox_by_role(role)
+        if existing:
+            return existing
+
+        data = await self._call(
+            ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+            [[
+                "Mailbox/set",
+                {
+                    "accountId": self._account_id,
+                    "create": {
+                        "roleMailbox": {
+                            "name": name,
+                            "role": role,
+                            "isSubscribed": True,
+                        }
+                    },
+                },
+                "0",
+            ]],
+        )
+        for response in data.get("methodResponses", []):
+            if response[0] != "Mailbox/set":
+                continue
+            created = response[1].get("created", {}).get("roleMailbox")
+            if created and created.get("id"):
+                return created
+
+        # A concurrent request may have created the unique role mailbox first.
+        existing = await self.get_mailbox_by_role(role)
+        if existing:
+            return existing
+        raise JMAPError(
+            f"无法创建 {name} 文件夹",
+            detail={"role": role},
+        )
 
     async def get_identities(self) -> list[dict]:
         """获取发信身份列表"""

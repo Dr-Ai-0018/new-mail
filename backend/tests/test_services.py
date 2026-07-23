@@ -272,6 +272,58 @@ async def test_jmap_client_send_upload_download_and_batch_helpers():
 
 
 @pytest.mark.asyncio
+async def test_archive_email_creates_missing_archive_mailbox():
+    client = JMAPClient("user", "pwd", FakeHTTP())
+    client._account_id = "acc-mail"
+    calls: list[list] = []
+    captured_updates: dict = {}
+
+    async def fake_get_mailboxes():
+        return [{"id": "mb-inbox", "role": "inbox"}]
+
+    async def fake_get_email(email_id: str):
+        assert email_id == "e1"
+        return {"id": "e1", "mailboxIds": {"mb-inbox": True}}
+
+    async def fake_call(using, method_calls):
+        calls.append(method_calls)
+        return {
+            "methodResponses": [[
+                "Mailbox/set",
+                {
+                    "created": {
+                        "roleMailbox": {
+                            "id": "mb-archive",
+                            "name": "Archive",
+                            "role": "archive",
+                        }
+                    }
+                },
+                "0",
+            ]]
+        }
+
+    async def fake_update_email(email_id: str, updates: dict):
+        captured_updates.update(updates)
+        return {"updated": {email_id: None}}
+
+    client.get_mailboxes = fake_get_mailboxes
+    client.get_email = fake_get_email
+    client._call = fake_call
+    client.update_email = fake_update_email
+
+    result = await client.archive_email("e1")
+
+    assert result == {"updated": {"e1": None}}
+    assert calls[0][0][0] == "Mailbox/set"
+    assert calls[0][0][1]["create"]["roleMailbox"]["role"] == "archive"
+    assert captured_updates == {
+        "mailboxIds/mb-archive": True,
+        "mailboxIds/mb-inbox": None,
+    }
+
+
+@pytest.mark.asyncio
 async def test_jmap_filter_rule_roundtrip_and_validation():
     client = JMAPClient("user", "pwd", FakeHTTP())
     script = client._compile_filter_rules([{

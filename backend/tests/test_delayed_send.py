@@ -139,3 +139,19 @@ async def test_failed_item_does_not_block_other_due_messages(fake_redis, fake_jm
     assert len(fake_jmap_client.sent_payloads) == 1
     assert await fake_redis.get(delayed_send._status_key("a-missing-owner")) == "failed"
     assert await fake_redis.get(delayed_send._status_key("b-valid-owner")) == "sent"
+
+
+async def test_outbox_metrics_exposes_counts_without_payloads(fake_redis):
+    await fake_redis.zadd(delayed_send.OUTBOX_SCHEDULE_KEY, {"queued-1": 1, "queued-2": 2})
+    await fake_redis.zadd(delayed_send.OUTBOX_PROCESSING_KEY, {"processing-1": 3})
+    await fake_redis.set(delayed_send._status_key("uncertain-1"), "uncertain")
+    await fake_redis.set(delayed_send._status_key("failed-1"), "failed")
+    await fake_redis.set(delayed_send._status_key("sent-1"), "sent")
+
+    assert await delayed_send.get_outbox_metrics() == {
+        "status": "healthy",
+        "pending": 2,
+        "processing": 1,
+        "uncertain": 1,
+        "failed": 1,
+    }

@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.config import Settings
+from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.services.delayed_send import flush_due_messages
 
@@ -21,7 +22,7 @@ async def _set_send_delay(session_factory, user_id: int, seconds: int) -> None:
 def _send_payload(subject: str = "Undo me") -> dict:
     return {
         "to": [{"email": "recipient@example.com", "name": "Recipient"}],
-        "cc": [],
+        "cc": [{"email": "cc@example.com", "name": "CC Recipient"}],
         "bcc": [],
         "subject": subject,
         "text_body": "Original body",
@@ -41,6 +42,17 @@ async def test_send_delay_zero_preserves_direct_send(
     assert response.status_code == 200
     assert response.json() == {"status": "sent", "email_id": "sent-1"}
     assert len(fake_jmap_client.sent_payloads) == 1
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AuditLog).where(
+                AuditLog.action == "email.send",
+                AuditLog.detail["subject"].as_string() == "Send now",
+            )
+        )
+        detail = result.scalar_one().detail
+    assert detail["to_count"] == 1
+    assert detail["cc_count"] == 1
+    assert detail["bcc_count"] == 0
 
 
 @pytest.mark.asyncio
@@ -66,7 +78,21 @@ async def test_delayed_send_is_persisted_and_can_be_cancelled(
     assert cancelled_body["status"] == "cancelled"
     assert cancelled_body["message"]["subject"] == "Undo me"
     assert cancelled_body["message"]["text_body"] == "Original body"
+    assert cancelled_body["message"]["cc"] == [
+        {"email": "cc@example.com", "name": "CC Recipient"}
+    ]
     assert fake_jmap_client.sent_payloads == []
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AuditLog).where(
+                AuditLog.action == "email.send_scheduled",
+                AuditLog.detail["subject"].as_string() == "Undo me",
+            )
+        )
+        detail = result.scalar_one().detail
+    assert detail["to_count"] == 1
+    assert detail["cc_count"] == 1
+    assert detail["bcc_count"] == 0
 
 
 @pytest.mark.asyncio
@@ -85,6 +111,17 @@ async def test_worker_recovers_persisted_due_email_and_late_cancel_returns_409(
     assert sent == 1
     assert len(fake_jmap_client.sent_payloads) == 1
     assert fake_jmap_client.sent_payloads[0]["subject"] == "Recovered"
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AuditLog).where(
+                AuditLog.action == "email.send",
+                AuditLog.detail["subject"].as_string() == "Recovered",
+            )
+        )
+        detail = result.scalar_one().detail
+    assert detail["to_count"] == 1
+    assert detail["cc_count"] == 1
+    assert detail["bcc_count"] == 0
 
     too_late = await authed_client.post(f"/api/v1/emails/outbox/{outbox_id}/cancel")
     assert too_late.status_code == 409
@@ -111,7 +148,7 @@ async def test_list_emails_supports_mailbox_and_filter_queries(authed_client):
 
 
 @pytest.mark.asyncio
-async def test_email_detail_read_unread_star_archive_and_delete(authed_client):
+async def test_email_detail_read_unread_star_archive_and_delete(authed_client, fake_jmap_client):
     detail = await authed_client.get("/api/v1/emails/email-1")
     assert detail.status_code == 200
     assert detail.json()["email"]["subject"] == "Hello"
@@ -133,6 +170,7 @@ async def test_email_detail_read_unread_star_archive_and_delete(authed_client):
 
     deleted = await authed_client.delete("/api/v1/emails/email-1")
     assert deleted.status_code == 200
+    assert fake_jmap_client.emails_by_id["email-1"]["mailboxIds"] == {"mb-trash": True}
 
 
 @pytest.mark.asyncio

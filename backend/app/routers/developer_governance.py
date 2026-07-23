@@ -28,6 +28,7 @@ from app.schemas.developer import (
 )
 from app.services.audit import safe_log_audit
 from app.services.dev_metrics import get_dev_logs, get_dev_overview
+from app.services.delayed_send import get_outbox_metrics
 from app.services.managed_mailbox import (
     ManagedMailboxOperationError,
     delete_managed_mailbox,
@@ -385,3 +386,11 @@ async def get_admin_health(
 
     overall = "healthy" if all(item["status"] == "healthy" for item in services.values()) else "degraded"
     return {"status": overall, "services": services}
+
+
+@router.get("/outbox/metrics")
+async def get_admin_outbox_metrics(
+    admin: User = Depends(get_admin_user),
+    _: None = rate_limit("admin-outbox-metrics", 30, 60, scope="user"),
+):
+    return await get_outbox_metrics()

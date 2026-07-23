@@ -117,8 +117,7 @@ class FakeJMAPClient:
         if has_attachment is not None:
             emails = [email for email in emails if email["hasAttachment"] is has_attachment]
         emails.sort(key=lambda item: item["receivedAt"], reverse=sort_desc)
-         = emails[position:position + limit]
-        return {"emails": , "total": len(emails)}
+        return {"emails": emails[position:position + limit], "total": len(emails)}
 
     async def search_emails(
         self,
@@ -209,6 +208,20 @@ class FakeJMAPClient:
     async def get_mailbox_by_role(self, role: str) -> dict[str, Any] | None:
         return next((mailbox for mailbox in self.mailboxes if mailbox.get("role") == role), None)
 
+    async def ensure_mailbox_by_role(self, role: str, name: str) -> dict[str, Any]:
+        mailbox = await self.get_mailbox_by_role(role)
+        if mailbox:
+            return mailbox
+        mailbox = {
+            "id": f"mb-{role}",
+            "name": name,
+            "role": role,
+            "unreadEmails": 0,
+            "totalEmails": 0,
+        }
+        self.mailboxes.append(mailbox)
+        return mailbox
+
     async def batch_update_emails(self, updates: dict[str, dict[str, Any]]) -> dict[str, Any]:
         for email_id, patch in updates.items():
             self._apply_updates(self.emails_by_id[email_id], patch)
@@ -230,6 +243,9 @@ class FakeJMAPClient:
     async def delete_email(self, email_id: str) -> dict[str, Any]:
         self.emails_by_id.pop(email_id, None)
         return {"methodResponses": [["Email/set", {"destroyed": [email_id]}, "0"]]}
+
+    async def trash_email(self, email_id: str) -> dict[str, Any]:
+        return await self.batch_move_like_action([email_id], "mb-trash")
 
     async def list_filter_rules(self) -> list[dict[str, Any]]:
         return list(self.filter_rules)

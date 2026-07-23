@@ -308,3 +308,13 @@ async def test_dev_metrics_admin_stats_and_health(
     assert health.status_code == 200
     assert health.json()["status"] == "healthy"
     assert set(health.json()["services"]) == {"database", "redis", "stalwart"}
+
+    outbox_metrics = await client.get("/api/v1/admin/outbox/metrics", headers=_headers(admin_access_token))
+    assert outbox_metrics.status_code == 200
+    assert outbox_metrics.json() == {
+        "status": "healthy",
+        "pending": 0,
+        "processing": 0,
+        "uncertain": 0,
+        "failed": 0,
+    }

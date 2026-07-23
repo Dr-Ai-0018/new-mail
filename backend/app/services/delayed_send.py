@@ -52,6 +52,39 @@ def _status_key(outbox_id: str) -> str:
     return f"{OUTBOX_STATUS_PREFIX}{outbox_id}"
 
 
+async def get_outbox_metrics() -> dict[str, int | str]:
+    """Return a payload-free operational snapshot for the delayed outbox."""
+    redis = get_redis()
+    if redis is None:
+        return {
+            "status": "unavailable",
+            "pending": 0,
+            "processing": 0,
+            "uncertain": 0,
+            "failed": 0,
+        }
+
+    try:
+        status_keys = [key async for key in redis.scan_iter(match=f"{OUTBOX_STATUS_PREFIX}*")]
+        statuses = await redis.mget(status_keys) if status_keys else []
+        return {
+            "status": "healthy",
+            "pending": int(await redis.zcard(OUTBOX_SCHEDULE_KEY)),
+            "processing": int(await redis.zcard(OUTBOX_PROCESSING_KEY)),
+            "uncertain": sum(value == "uncertain" for value in statuses),
+            "failed": sum(value == "failed" for value in statuses),
+        }
+    except RedisError:
+        logger.exception("Failed to read delayed outbox metrics")
+        return {
+            "status": "unavailable",
+            "pending": 0,
+            "processing": 0,
+            "uncertain": 0,
+            "failed": 0,
+        }
+
+
 async def enqueue_delayed_email(
     *,
     outbox_id: str,
@@ -372,6 +405,8 @@ async def flush_due_messages(
                         detail={
                             "subject": payload["original_message"].get("subject", ""),
                             "to_count": len(payload["original_message"].get("to", [])),
+                            "cc_count": len(payload["original_message"].get("cc", [])),
+                            "bcc_count": len(payload["original_message"].get("bcc", [])),
                             "email_id": email_id,
                             "outbox_id": outbox_id,
                         },
