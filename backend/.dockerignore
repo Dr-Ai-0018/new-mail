@@ -1,5 +1,12 @@
-.venv
-__pycache__
-*.pyc
 .env
 .python-version
+.venv
+__pycache__
+.pytest_cache
+.ruff_cache
+htmlcov
+tests
+*.pyc
+*.pyo
+*.sqlite3
+*.db
