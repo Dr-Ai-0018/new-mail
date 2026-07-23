@@ -3,7 +3,6 @@ import { computed, ref, watch, defineAsyncComponent, onMounted, onUnmounted } fr
 import DOMPurify from 'dompurify'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
-import { useAuthStore } from '@/stores/auth'
 import { getAttachmentUrl, sendEmail } from '@/api/emails'
 import { api } from '@/api/client'
 import { useToast } from '@/composables/useToast'
@@ -13,11 +12,7 @@ const RichTextEditor = defineAsyncComponent(() => import('./RichTextEditor.vue')
 
 const emailStore = useEmailStore()
 const ui = useUiStore()
-const auth = useAuthStore()
 const toast = useToast()
-
-const profileOpen = ref(false)
-const profileRef = ref<HTMLElement | null>(null)
 
 // drawer focus hardening:
 // 选邮件关抽屉时,ui 侧同时置 pendingDetailFocusHandoff=true;subjRef 首次挂载
@@ -29,19 +24,6 @@ watch(subjRef, (el) => {
     el.focus()
   }
 })
-
-function toggleProfile() {
-  profileOpen.value = !profileOpen.value
-}
-
-function handleClickOutsideProfile(e: MouseEvent) {
-  if (profileOpen.value && profileRef.value && !profileRef.value.contains(e.target as Node)) {
-    profileOpen.value = false
-  }
-}
-
-onMounted(() => document.addEventListener('click', handleClickOutsideProfile))
-onUnmounted(() => document.removeEventListener('click', handleClickOutsideProfile))
 
 // DOMPurify 全局 hook —— 只注册一次，阻止外部图片 & javascript: 链接
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -307,31 +289,38 @@ function formatSize(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function downloadAttachment(blobId: string) {
+async function downloadAttachment(blobId: string) {
   if (!email.value) return
   const url = getAttachmentUrl(email.value.id, blobId)
-  api.fetchWithAuth(url.replace('/api/v1', ''), {
-    method: 'GET',
-  })
-    .then((res) => {
-      if (!res.ok) throw new Error('Download failed')
-      return res.blob()
+  try {
+    const res = await api.fetchWithAuth(url.replace('/api/v1', ''), {
+      method: 'GET',
     })
-    .then((blob) => {
-      const att = attachments.value.find((a) => a.blobId === blobId)
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(blob)
-      a.download = att?.name ?? 'attachment'
-      document.body.appendChild(a)
-      a.click()
-      setTimeout(() => {
-        URL.revokeObjectURL(a.href)
-        a.remove()
-      }, 100)
-    })
-    .catch(() => {
-      toast.error('附件下载失败')
-    })
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        toast.error('无权下载该附件')
+      } else if (res.status === 404 || res.status === 410) {
+        toast.error('附件已失效或不存在')
+      } else {
+        toast.error('附件下载失败')
+      }
+      return
+    }
+
+    const blob = await res.blob()
+    const att = attachments.value.find((a) => a.blobId === blobId)
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = att?.name ?? 'attachment'
+    document.body.appendChild(a)
+    a.click()
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href)
+      a.remove()
+    }, 100)
+  } catch {
+    toast.error('附件下载失败')
+  }
 }
 
 function getThreadInitials(te: { from?: Array<{ name?: string | null; email?: string }> | null }): string {
@@ -716,70 +705,6 @@ onUnmounted(() => {
   width: 14px;
   height: 14px;
 }
-.rd-profile-wrap {
-  position: relative;
-}
-.rd-avatar-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--r-round, 999px);
-  border: 1.5px solid var(--c-border2);
-  background: var(--c-gradient3);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--c-primary-text);
-  transition: border-color var(--t-fast, 0.12s);
-  user-select: none;
-}
-.rd-avatar-btn:hover {
-  border-color: var(--c-primary);
-}
-.rd-profile-drop {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  width: 200px;
-  background: var(--c-bg2);
-  border: 1px solid var(--c-border2);
-  border-radius: 10px;
-  box-shadow: var(--c-float-shadow);
-  padding: 6px;
-  z-index: 60;
-}
-.rd-profile-header {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--c-border);
-  margin-bottom: 4px;
-}
-.rd-profile-name {
-  font-size: 12.5px;
-  font-weight: 560;
-  color: var(--c-t0);
-}
-.rd-profile-email {
-  font-size: 11px;
-  color: var(--c-t3);
-  margin-top: 1px;
-}
-.rd-profile-item {
-  padding: 7px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--c-t1);
-  transition: background 0.08s;
-}
-.rd-profile-item:hover {
-  background: var(--c-hover);
-}
-.rd-profile-danger {
-  color: var(--c-danger);
-}
-
 /* 阅读区骨架:标题/meta/正文全部走 基础间距 token
    subj 撑版心宽,meta 分隔线保持,正文自身收 68ch 防超宽屏一行过长 */
 .rd-subj {

@@ -66,7 +66,7 @@ async function mountWithRouter<T>(
         Teleport: true,
         Transition: false,
         RichTextEditor: RichTextEditorStub,
-        ...(opts.extraStubs ?? {}),
+        ...opts.extraStubs,
       },
     },
     attachTo: document.body,

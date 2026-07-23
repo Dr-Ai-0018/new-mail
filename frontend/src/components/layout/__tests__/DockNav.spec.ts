@@ -1,13 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import DockNav from '../DockNav.vue'
+import * as emailApi from '@/api/emails'
 import { useUiStore } from '@/stores/ui'
 import { useEmailStore } from '@/stores/email'
+import type { EmailDetail } from '@/types'
 import {
   registerScrollContainer,
   unregisterScrollContainer,
@@ -166,6 +168,25 @@ describe('DockNav visibility state', () => {
     void emailStore // avoid unused
   })
 
+  it('keeps the route in sync when dock navigation changes folders', async () => {
+    const { wrapper, router } = await mountDock()
+    const emailStore = useEmailStore()
+    const ui = useUiStore()
+    emailStore.mailboxes = [
+      { id: 'mb-inbox', name: 'Inbox', role: 'inbox' },
+      { id: 'mb-trash', name: 'Trash', role: 'trash' },
+    ]
+    vi.mocked(emailApi.listEmails).mockResolvedValue({ emails: [], total: 0 })
+
+    await wrapper.find('[aria-label="Trash"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/mail/trash')
+    })
+
+    expect(emailStore.currentMailboxId).toBe('mb-trash')
+    expect(ui.listDrawerOpen).toBe(true)
+  })
+
   it('reflects hidden state driven by the registered main scroll container only', async () => {
     const { wrapper } = await mountDock()
     const stage = makeContainer()
@@ -213,7 +234,7 @@ describe('DockNav visibility state', () => {
     expect(wrapper.find('.dock-wrap').classes()).toContain('scroll-hidden')
 
     // 切邮件 → 由 watch resetSignal 触发 resetVisibility
-    emailStore.selectedEmail = { id: 'em-new' } as any
+    emailStore.selectedEmail = { id: 'em-new' } as EmailDetail
     await nextTick()
     expect(wrapper.find('.dock-wrap').classes()).not.toContain('scroll-hidden')
   })

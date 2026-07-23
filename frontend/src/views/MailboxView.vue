@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch, computed, ref, nextTick } from 'vue'
+import { onMounted, onUnmounted, watch, computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useEmailStore, type FilterKey } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
@@ -356,7 +356,7 @@ function onBubblePointerMove(e: PointerEvent) {
   _dragMoved = true
 }
 
-function onBubblePointerUp(e: PointerEvent) {
+function onBubblePointerUp() {
   if (!_dragEl) return
   const el = _dragEl
   const id = _dragId

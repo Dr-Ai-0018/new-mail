@@ -156,7 +156,7 @@ describe('EmailList', () => {
     it('should mark selected email with .active class', () => {
       const store = useEmailStore()
       store.emails = [mockEmails[0]!]
-      store.selectedEmail = { id: 'em-1' } as any
+      store.selectedEmail = mockEmails[0]!
       const wrapper = mountList()
       expect(wrapper.find('.em').classes()).toContain('active')
     })

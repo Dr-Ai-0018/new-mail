@@ -1,9 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import EmailDetail from '../EmailDetail.vue'
 import { useEmailStore } from '@/stores/email'
 import { useUiStore } from '@/stores/ui'
+import type { EmailDetail as EmailDetailData } from '@/types'
+
+const { fetchWithAuthMock, toastErrorMock } = vi.hoisted(() => ({
+  fetchWithAuthMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}))
+
+vi.mock('@/api/client', () => ({
+  api: { fetchWithAuth: fetchWithAuthMock },
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({
+    error: toastErrorMock,
+    info: vi.fn(),
+    success: vi.fn(),
+  }),
+}))
 
 vi.mock('@/api/emails', () => ({
   getMailboxes: vi.fn(),
@@ -20,7 +38,7 @@ vi.mock('@/api/emails', () => ({
   getAttachmentUrl: vi.fn((eid: string, bid: string) => `/api/v1/emails/${eid}/attachments/${bid}`),
 }))
 
-function makeEmail(overrides = {}) {
+function makeEmail(overrides: Partial<EmailDetailData> = {}): EmailDetailData {
   return {
     id: 'em-1',
     subject: 'Test Subject',
@@ -47,6 +65,10 @@ describe('EmailDetail', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
+    fetchWithAuthMock.mockResolvedValue({
+      ok: false,
+      status: 500,
+    })
   })
 
   describe('loading state', () => {
@@ -70,21 +92,21 @@ describe('EmailDetail', () => {
   describe('email rendering', () => {
     it('should show subject', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail() as any
+      store.selectedEmail = makeEmail()
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-subj').text()).toBe('Test Subject')
     })
 
     it('should show (no subject) when missing', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail({ subject: null }) as any
+      store.selectedEmail = makeEmail({ subject: null })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-subj').text()).toBe('(no subject)')
     })
 
     it('should show sender name and email', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail() as any
+      store.selectedEmail = makeEmail()
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-sender').text()).toBe('Alice Smith')
       expect(wrapper.find('.rd-email').text()).toContain('alice@example.com')
@@ -92,14 +114,14 @@ describe('EmailDetail', () => {
 
     it('should show sender initials', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail() as any
+      store.selectedEmail = makeEmail()
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-avatar').text()).toBe('AS')
     })
 
     it('should show recipients', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail() as any
+      store.selectedEmail = makeEmail()
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-to').text()).toContain('me@example.com')
     })
@@ -108,7 +130,7 @@ describe('EmailDetail', () => {
   describe('action buttons', () => {
     it('should render Reply, Forward, Star, Delete buttons', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail() as any
+      store.selectedEmail = makeEmail()
       const wrapper = mountDetail()
       const buttons = wrapper.findAll('.rd-btn')
       expect(buttons).toHaveLength(4)
@@ -120,7 +142,7 @@ describe('EmailDetail', () => {
 
     it('should show "Starred" when email is flagged', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail({ keywords: { '$flagged': true } }) as any
+      store.selectedEmail = makeEmail({ keywords: { '$flagged': true } })
       const wrapper = mountDetail()
       const starBtn = wrapper.findAll('.rd-btn')[2]!
       expect(starBtn.text()).toContain('Starred')
@@ -133,7 +155,7 @@ describe('EmailDetail', () => {
       store.selectedEmail = makeEmail({
         bodyValues: { 'part1': { value: 'Original text' } },
         textBody: [{ partId: 'part1', type: 'text/plain' }],
-      }) as any
+      })
 
       const wrapper = mountDetail()
       await wrapper.findAll('.rd-btn')[0]!.trigger('click')
@@ -147,7 +169,7 @@ describe('EmailDetail', () => {
     it('should open compose with forward prefill', async () => {
       const store = useEmailStore()
       const ui = useUiStore()
-      store.selectedEmail = makeEmail() as any
+      store.selectedEmail = makeEmail()
 
       const wrapper = mountDetail()
       await wrapper.findAll('.rd-btn')[1]!.trigger('click')
@@ -164,7 +186,7 @@ describe('EmailDetail', () => {
       store.selectedEmail = makeEmail({
         bodyValues: { 'part1': { value: '<p>Safe content</p>' } },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-body').html()).toContain('Safe content')
     })
@@ -176,7 +198,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<p>Hello</p><script>alert("xss")</script>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       const html = wrapper.find('.rd-body').html()
       expect(html).not.toContain('<script')
@@ -192,7 +214,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<p>Text</p><iframe src="about:blank"></iframe>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-body').html()).not.toContain('<iframe')
     })
@@ -204,7 +226,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<form action="https://evil.com"><p>Phishing</p></form>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       const html = wrapper.find('.rd-body').html()
       expect(html).not.toContain('<form')
@@ -218,7 +240,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<style>body{background:url("https://evil.com/track")}</style><p>Text</p>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-body').html()).not.toContain('<style')
     })
@@ -230,7 +252,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<p style="background:url(https://evil.com/track)">Text</p>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-body').html()).not.toContain('style=')
     })
@@ -242,7 +264,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<object data="flash.swf" type="application/x-shockwave-flash"></object><p>Text</p>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       const html = wrapper.find('.rd-body').html()
       expect(html).not.toContain('<object')
@@ -256,7 +278,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<svg onload="alert(1)"><circle r="40"></circle></svg><p>Text</p>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-body').html()).not.toContain('<svg')
     })
@@ -268,7 +290,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<img src="https://tracker.evil.com/pixel.gif" alt="logo"><p>Text</p>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       const html = wrapper.find('.rd-body').html()
       // afterSanitizeAttributes hook moves src to data-blocked-src
@@ -289,7 +311,7 @@ describe('EmailDetail', () => {
           'part1': { value: `<img src="${dataUri}" alt="inline">` },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-body').html()).toContain(dataUri)
     })
@@ -301,7 +323,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<a href="javascript:alert(1)">click me</a>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-body').html()).not.toContain('javascript:')
     })
@@ -313,7 +335,7 @@ describe('EmailDetail', () => {
           'part1': { value: '<div id="__proto__"><a name="constructor">link</a></div>' },
         },
         htmlBody: [{ partId: 'part1', type: 'text/html' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       const html = wrapper.find('.rd-body').html()
       expect(html).not.toContain('id=')
@@ -328,7 +350,7 @@ describe('EmailDetail', () => {
         bodyValues: { 'part1': { value: 'Line 1\nLine 2\nLine 3' } },
         htmlBody: [],
         textBody: [{ partId: 'part1', type: 'text/plain' }],
-      }) as any
+      })
       const wrapper = mountDetail()
       const html = wrapper.find('.rd-body').html()
       expect(html).toContain('Line 1')
@@ -344,7 +366,7 @@ describe('EmailDetail', () => {
           { blobId: 'b1', name: 'document.pdf', type: 'application/pdf', size: 1024 },
           { blobId: 'b2', name: 'photo.jpg', type: 'image/jpeg', size: 2048576 },
         ],
-      }) as any
+      })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-attachments').exists()).toBe(true)
       expect(wrapper.find('.rd-att-header').text()).toContain('2 attachments')
@@ -353,20 +375,72 @@ describe('EmailDetail', () => {
 
     it('should not show attachments section when empty', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail({ attachments: [] }) as any
+      store.selectedEmail = makeEmail({ attachments: [] })
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-attachments').exists()).toBe(false)
+    })
+
+    it.each([401, 403])('should explain attachment authorization failure for %s', async (status) => {
+      fetchWithAuthMock.mockResolvedValue({ ok: false, status })
+      const store = useEmailStore()
+      store.selectedEmail = makeEmail({
+        attachments: [
+          { blobId: 'protected-blob', name: 'private.txt', type: 'text/plain', size: 12 },
+        ],
+      })
+      const wrapper = mountDetail()
+
+      await wrapper.find('.rd-att-item').trigger('click')
+      await flushPromises()
+
+      expect(fetchWithAuthMock).toHaveBeenCalledWith(
+        '/emails/em-1/attachments/protected-blob',
+        { method: 'GET' },
+      )
+      expect(toastErrorMock).toHaveBeenCalledWith('无权下载该附件')
+    })
+
+    it.each([404, 410])('should explain expired or missing attachment for %s', async (status) => {
+      fetchWithAuthMock.mockResolvedValue({ ok: false, status })
+      const store = useEmailStore()
+      store.selectedEmail = makeEmail({
+        attachments: [
+          { blobId: 'expired-blob', name: 'expired.txt', type: 'text/plain', size: 12 },
+        ],
+      })
+      const wrapper = mountDetail()
+
+      await wrapper.find('.rd-att-item').trigger('click')
+      await flushPromises()
+
+      expect(toastErrorMock).toHaveBeenCalledWith('附件已失效或不存在')
+    })
+
+    it('should keep a generic error for other attachment failures', async () => {
+      fetchWithAuthMock.mockResolvedValue({ ok: false, status: 500 })
+      const store = useEmailStore()
+      store.selectedEmail = makeEmail({
+        attachments: [
+          { blobId: 'failed-blob', name: 'failed.txt', type: 'text/plain', size: 12 },
+        ],
+      })
+      const wrapper = mountDetail()
+
+      await wrapper.find('.rd-att-item').trigger('click')
+      await flushPromises()
+
+      expect(toastErrorMock).toHaveBeenCalledWith('附件下载失败')
     })
   })
 
   describe('thread view', () => {
     it('should show thread when more than 1 message', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail() as any
+      store.selectedEmail = makeEmail()
       store.threadEmails = [
         makeEmail({ id: 'em-1' }),
         makeEmail({ id: 'em-2', subject: 'Re: Test Subject', from: [{ email: 'bob@example.com', name: 'Bob' }] }),
-      ] as any
+      ]
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-thread').exists()).toBe(true)
       expect(wrapper.find('.rd-thread-header').text()).toContain('2 messages')
@@ -375,19 +449,19 @@ describe('EmailDetail', () => {
 
     it('should not show thread for single message', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail() as any
-      store.threadEmails = [makeEmail()] as any
+      store.selectedEmail = makeEmail()
+      store.threadEmails = [makeEmail()]
       const wrapper = mountDetail()
       expect(wrapper.find('.rd-thread').exists()).toBe(false)
     })
 
     it('should mark current email in thread', () => {
       const store = useEmailStore()
-      store.selectedEmail = makeEmail({ id: 'em-1' }) as any
+      store.selectedEmail = makeEmail({ id: 'em-1' })
       store.threadEmails = [
         makeEmail({ id: 'em-1' }),
         makeEmail({ id: 'em-2' }),
-      ] as any
+      ]
       const wrapper = mountDetail()
       const items = wrapper.findAll('.rd-thread-item')
       expect(items[0]!.classes()).toContain('current')

@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw, type RouterHistory } from 'vue-router'
 import { api } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 
@@ -16,9 +16,7 @@ async function ensureAuthRestored() {
   await restorePromise
 }
 
-const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
-  routes: [
+const routes: RouteRecordRaw[] = [
     {
       path: '/login',
       name: 'login',
@@ -122,26 +120,33 @@ const router = createRouter({
       path: '/:pathMatch(.*)*',
       redirect: '/mail/inbox',
     },
-  ],
-})
+]
 
-router.beforeEach(async (to) => {
-  await ensureAuthRestored()
-  if (to.meta.auth && !api.isAuthenticated) {
-    return { name: 'login' }
-  }
-  if (to.meta.guest && api.isAuthenticated) {
-    return { name: 'mail', params: { folder: 'inbox' } }
-  }
-  if (to.meta.admin) {
-    const auth = useAuthStore()
-    if (!auth.user && api.isAuthenticated) {
-      await auth.fetchUser()
+export function createAppRouter(history: RouterHistory) {
+  const router = createRouter({ history, routes })
+
+  router.beforeEach(async (to) => {
+    await ensureAuthRestored()
+    if (to.meta.auth && !api.isAuthenticated) {
+      return { name: 'login' }
     }
-    if (!auth.user?.is_admin) {
+    if (to.meta.guest && api.isAuthenticated) {
       return { name: 'mail', params: { folder: 'inbox' } }
     }
-  }
-})
+    if (to.meta.admin) {
+      const auth = useAuthStore()
+      if (!auth.user && api.isAuthenticated) {
+        await auth.fetchUser()
+      }
+      if (!auth.user?.is_admin) {
+        return { name: 'mail', params: { folder: 'inbox' } }
+      }
+    }
+  })
+
+  return router
+}
+
+const router = createAppRouter(createWebHistory(import.meta.env.BASE_URL))
 
 export default router

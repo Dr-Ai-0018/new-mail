@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useEmailStore } from '../email'
+import type { EmailDetail } from '@/types'
 
 vi.mock('@/api/emails', () => ({
   getMailboxes: vi.fn(),
@@ -111,7 +112,7 @@ describe('email store', () => {
 
       const store = useEmailStore()
       store.currentFilter = 'unread'
-      store.selectedEmail = { id: 'old' } as any
+      store.selectedEmail = { id: 'old' } as EmailDetail
       await store.selectMailbox('mb-1')
 
       expect(store.currentFilter).toBe('all')
@@ -234,7 +235,7 @@ describe('email store', () => {
 
       const store = useEmailStore()
       store.emails = [...mockEmails]
-      store.selectedEmail = { id: 'em-2' } as any
+      store.selectedEmail = { id: 'em-2' } as EmailDetail
 
       await store.deleteEmailById('em-2')
       expect(store.selectedEmail).toBeNull()
@@ -246,12 +247,43 @@ describe('email store', () => {
       vi.mocked(emailApi.archiveEmail).mockResolvedValue(undefined)
 
       const store = useEmailStore()
+      store.mailboxes = mockMailboxes
       store.emails = [...mockEmails]
 
       await store.archiveEmail('em-1')
 
       expect(emailApi.archiveEmail).toHaveBeenCalledWith('em-1')
       expect(store.emails).toHaveLength(2)
+    })
+
+    it('should refresh mailboxes when the archive role is created on demand', async () => {
+      vi.mocked(emailApi.archiveEmail).mockResolvedValue(undefined)
+      vi.mocked(emailApi.getMailboxes).mockResolvedValue(mockMailboxes)
+
+      const store = useEmailStore()
+      store.mailboxes = mockMailboxes.filter((mailbox) => mailbox.role !== 'archive')
+      store.emails = [...mockEmails]
+
+      await store.archiveEmail('em-1')
+
+      expect(emailApi.getMailboxes).toHaveBeenCalledOnce()
+      expect(store.mailboxByRole('archive')?.id).toBe('mb-4')
+    })
+
+    it('should keep the successful archive when the mailbox refresh fails', async () => {
+      vi.mocked(emailApi.archiveEmail).mockResolvedValue(undefined)
+      vi.mocked(emailApi.getMailboxes).mockRejectedValue(new Error('refresh failed'))
+
+      const store = useEmailStore()
+      store.mailboxes = mockMailboxes.filter((mailbox) => mailbox.role !== 'archive')
+      store.emails = [...mockEmails]
+      store.selectedEmail = { id: 'em-1' } as EmailDetail
+
+      await expect(store.archiveEmail('em-1')).resolves.toBeUndefined()
+
+      expect(store.emails.find((email) => email.id === 'em-1')).toBeUndefined()
+      expect(store.selectedEmail).toBeNull()
+      expect(store.mailboxError).toBe('refresh failed')
     })
   })
 
@@ -300,7 +332,7 @@ describe('email store', () => {
       vi.mocked(emailApi.getEmail).mockResolvedValue({
         id: 'em-1',
         subject: 'Hello',
-      } as any)
+      } as EmailDetail)
       vi.mocked(emailApi.getThread).mockResolvedValue({
         threadId: 't1',
         emails: [],
@@ -314,6 +346,26 @@ describe('email store', () => {
 
       expect(emailApi.getEmail).toHaveBeenCalledWith('em-1')
     })
+
+    it('openFocused should default to the first email when nothing is focused yet', async () => {
+      vi.mocked(emailApi.getEmail).mockResolvedValue({
+        id: 'em-1',
+        subject: 'Hello',
+      } as EmailDetail)
+      vi.mocked(emailApi.getThread).mockResolvedValue({
+        threadId: 't1',
+        emails: [],
+      })
+
+      const store = useEmailStore()
+      store.emails = mockEmails
+      expect(store.focusedIndex).toBe(-1)
+
+      await store.openFocused()
+
+      expect(store.focusedIndex).toBe(0)
+      expect(emailApi.getEmail).toHaveBeenCalledWith('em-1')
+    })
   })
 
   describe('toggleUnread', () => {
@@ -325,7 +377,7 @@ describe('email store', () => {
       store.mailboxes = mockMailboxes.map((m) => ({ ...m }))
       store.currentMailboxId = 'mb-1'
       store.emails = [{ ...mockEmails[0]!, keywords: { '$seen': true } }]
-      store.selectedEmail = { id: 'em-1', keywords: { '$seen': true } } as any
+      store.selectedEmail = { id: 'em-1', keywords: { '$seen': true } } as EmailDetail
 
       await store.toggleUnread()
 
@@ -501,7 +553,7 @@ describe('email store', () => {
     it('should fetch thread emails', async () => {
       const threadData = {
         threadId: 't1',
-        emails: [mockEmails[0], mockEmails[1]] as any[],
+        emails: [mockEmails[0], mockEmails[1]] as EmailDetail[],
       }
       vi.mocked(emailApi.getThread).mockResolvedValue(threadData)
 
@@ -516,7 +568,7 @@ describe('email store', () => {
       vi.mocked(emailApi.getThread).mockRejectedValue(new Error('fail'))
 
       const store = useEmailStore()
-      store.threadEmails = [{ id: 'old' }] as any[]
+      store.threadEmails = [{ id: 'old' } as EmailDetail]
       await store.fetchThread('em-1')
 
       expect(store.threadEmails).toEqual([])
@@ -528,7 +580,7 @@ describe('email store', () => {
       const store = useEmailStore()
       store.mailboxes = mockMailboxes
       store.emails = mockEmails
-      store.selectedEmail = { id: 'x' } as any
+      store.selectedEmail = { id: 'x' } as EmailDetail
       store.focusedIndex = 2
       store.batchMode = true
       store.selectedIds = new Set(['em-1'])

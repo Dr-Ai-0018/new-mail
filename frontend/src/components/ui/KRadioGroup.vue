@@ -6,7 +6,7 @@ interface Option {
   disabled?: boolean
 }
 
-const props = withDefaults(defineProps<{
+withDefaults(defineProps<{
   modelValue: T
   options: Option[]
   layout?: 'grid' | 'stack'

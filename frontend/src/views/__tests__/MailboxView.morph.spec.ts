@@ -40,6 +40,7 @@ vi.mock('@/api/emails', () => ({
 
 import MailboxView from '@/views/MailboxView.vue'
 import { useEmailStore } from '@/stores/email'
+import type { EmailSummary } from '@/types'
 
 const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } })
 
@@ -98,7 +99,7 @@ describe('MailboxView openBubbleEmail respects prefers-reduced-motion', () => {
     stubMatchMedia(true)
     const wrapper = await mountView()
     const store = useEmailStore()
-    store.emails = [{ id: 'em-1', subject: 's', from: [{ email: 'a@x' }], preview: 'p', keywords: {} } as any]
+    store.emails = [{ id: 'em-1', subject: 's', from: [{ email: 'a@x' }], preview: 'p', keywords: {} } satisfies EmailSummary]
     await flushPromises()
 
     const el = document.createElement('div')
@@ -121,7 +122,7 @@ describe('MailboxView openBubbleEmail respects prefers-reduced-motion', () => {
     stubMatchMedia(false)
     const wrapper = await mountView()
     const store = useEmailStore()
-    store.emails = [{ id: 'em-1', subject: 's', from: [{ email: 'a@x' }], preview: 'p', keywords: {} } as any]
+    store.emails = [{ id: 'em-1', subject: 's', from: [{ email: 'a@x' }], preview: 'p', keywords: {} } satisfies EmailSummary]
     await flushPromises()
 
     const el = document.createElement('div')

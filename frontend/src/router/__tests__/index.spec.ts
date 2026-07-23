@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
+import { createAppRouter } from '../index'
 
-const mockApi = {
-  isAuthenticated: false,
-}
-
-const mockAuthStore = {
-  user: null as null | { is_admin: boolean },
-  fetchUser: vi.fn(),
-}
+const { mockApi, mockAuthStore } = vi.hoisted(() => ({
+  mockApi: { isAuthenticated: false },
+  mockAuthStore: {
+    user: null as null | { is_admin: boolean },
+    fetchUser: vi.fn(),
+  },
+}))
 
 vi.mock('@/api/client', () => ({
   api: mockApi,
@@ -16,12 +17,6 @@ vi.mock('@/api/client', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => mockAuthStore,
 }))
-
-async function loadRouter() {
-  vi.resetModules()
-  const module = await import('../index')
-  return module.default
-}
 
 describe('admin router guard', () => {
   beforeEach(() => {
@@ -34,7 +29,7 @@ describe('admin router guard', () => {
   it('redirects logged-in non-admin users away from admin routes', async () => {
     mockApi.isAuthenticated = true
     mockAuthStore.user = { is_admin: false }
-    const router = await loadRouter()
+    const router = createAppRouter(createMemoryHistory())
 
     await router.push('/admin/users')
 
@@ -48,7 +43,7 @@ describe('admin router guard', () => {
     mockAuthStore.fetchUser = vi.fn(async () => {
       mockAuthStore.user = { is_admin: true }
     })
-    const router = await loadRouter()
+    const router = createAppRouter(createMemoryHistory())
 
     await router.push('/admin/users')
 

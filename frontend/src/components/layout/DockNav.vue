@@ -50,6 +50,7 @@ function handleNav(item: { key: string; role?: string; disabled?: boolean }) {
   if (item.disabled) return
   if (item.key === 'starred') {
     emailStore.selectStarred()
+    router.push('/mail/starred')
     ui.openListDrawer('action')
     return
   }
@@ -57,6 +58,7 @@ function handleNav(item: { key: string; role?: string; disabled?: boolean }) {
     const mb = emailStore.mailboxByRole(item.role)
     if (mb) {
       emailStore.selectMailbox(mb.id)
+      router.push(`/mail/${item.key}`)
       ui.openListDrawer('action')
     }
   }

@@ -3,6 +3,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '../auth'
 import { useEmailStore } from '../email'
 import { useUiStore } from '../ui'
+import type { EmailDetail } from '@/types'
 
 // Mock the API modules
 vi.mock('@/api/auth', () => ({
@@ -159,7 +160,7 @@ describe('auth store', () => {
       const emailStore = useEmailStore()
       const uiStore = useUiStore()
       emailStore.currentMailboxId = 'mb-old'
-      emailStore.selectedEmail = { id: 'old-email' } as any
+      emailStore.selectedEmail = { id: 'old-email' } as EmailDetail
       uiStore.openTabs = [{ id: 'old-tab', subject: 'Old', senderName: 'A', senderEmail: 'a@b.c' }]
       uiStore.activeTabId = 'old-tab'
 
@@ -193,7 +194,7 @@ describe('auth store', () => {
       const uiStore = useUiStore()
       authStore.user = mockUser
       emailStore.currentMailboxId = 'mb-1'
-      emailStore.selectedEmail = { id: 'em-1' } as any
+      emailStore.selectedEmail = { id: 'em-1' } as EmailDetail
       uiStore.openTabs = [{ id: 'em-1', subject: 'Hello', senderName: 'Alice', senderEmail: 'alice@example.com' }]
       uiStore.activeTabId = 'em-1'
 

@@ -6,8 +6,6 @@ import {
   useDockScroll,
 } from '@/composables/useDockScroll'
 
-const HIDE_STEP = 20 // > 6px 门限,足以触发 hidden
-
 /** 触发一次 scroll 并 flush rAF。 */
 function fireScroll(el: HTMLElement, top: number) {
   Object.defineProperty(el, 'scrollTop', { configurable: true, value: top })

@@ -230,6 +230,7 @@ export const useEmailStore = defineStore('email', () => {
 
   async function archiveEmail(emailId: string) {
     const listEmail = emails.value.find((e) => e.id === emailId)
+    const shouldRefreshMailboxes = !mailboxByRole('archive')
     await emailApi.archiveEmail(emailId)
     emails.value = emails.value.filter((e) => e.id !== emailId)
     if (selectedEmail.value?.id === emailId) {
@@ -238,6 +239,9 @@ export const useEmailStore = defineStore('email', () => {
     totalEmails.value = Math.max(0, totalEmails.value - 1)
     decrementCurrentMailboxUnreadIfNeeded(listEmail)
     useUiStore().closeTab(emailId)
+    if (shouldRefreshMailboxes) {
+      await fetchMailboxes().catch(() => undefined)
+    }
   }
 
   // ── 线程 ──────────────────────────────
@@ -283,6 +287,13 @@ export const useEmailStore = defineStore('email', () => {
 
   /** 打开当前聚焦的邮件（Enter / o） */
   async function openFocused() {
+    if (emails.value.length === 0) return
+
+    // 初次进入邮箱时 focusedIndex 为 -1。此时 Enter / o 应把第一封邮件
+    // 作为隐式焦点，而不是静默无响应；后续仍沿用 j/k 建立的显式焦点。
+    if (focusedIndex.value < 0 || focusedIndex.value >= emails.value.length) {
+      focusedIndex.value = 0
+    }
     const email = emails.value[focusedIndex.value]
     if (!email) return
     await fetchEmailDetail(email.id)
@@ -401,6 +412,7 @@ export const useEmailStore = defineStore('email', () => {
     const ids = [...selectedIds.value]
     const selectedSet = new Set(ids)
     const affectedEmails = emails.value.filter((e) => selectedSet.has(e.id))
+    const shouldRefreshMailboxes = !mailboxByRole('archive')
     const result = await emailApi.batchEmails({ ids, action: 'archive' })
     const successfulIds = new Set(extractSuccessfulBatchIds(ids, result))
     emails.value = emails.value.filter((e) => !successfulIds.has(e.id))
@@ -416,6 +428,9 @@ export const useEmailStore = defineStore('email', () => {
     const ui = useUiStore()
     for (const id of successfulIds) {
       ui.closeTab(id)
+    }
+    if (shouldRefreshMailboxes) {
+      await fetchMailboxes().catch(() => undefined)
     }
     selectedIds.value = new Set()
   }

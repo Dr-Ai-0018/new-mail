@@ -78,7 +78,7 @@ const dragOver = ref(false)
 const DRAFT_KEY = 'kb-compose-draft'
 const draftStatus = ref<'idle' | 'saving' | 'saved'>('idle')
 let draftTimer: ReturnType<typeof setInterval> | null = null
-let hasDraftToRestore = ref(false)
+const hasDraftToRestore = ref(false)
 
 interface DraftData {
   to: string

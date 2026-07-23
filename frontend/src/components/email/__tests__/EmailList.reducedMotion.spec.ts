@@ -4,6 +4,7 @@ import { setActivePinia, createPinia } from 'pinia'
 
 import EmailList from '../EmailList.vue'
 import { useEmailStore } from '@/stores/email'
+import type { EmailSummary } from '@/types'
 
 vi.mock('@/api/emails', () => ({
   getMailboxes: vi.fn(),
@@ -33,7 +34,7 @@ function stubMatchMedia(reduce: boolean) {
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: impl })
 }
 
-const emails = [
+const emails: EmailSummary[] = [
   {
     id: 'em-1', subject: 'a', from: [{ email: 'a@x' }],
     receivedAt: new Date().toISOString(), preview: 'x', keywords: { '$seen': true },
@@ -52,7 +53,7 @@ async function mountWithStore() {
   setActivePinia(createPinia())
   const wrapper = mount(EmailList, { attachTo: document.body })
   const store = useEmailStore()
-  store.emails = emails as any
+  store.emails = emails
   await wrapper.vm.$nextTick()
   return { wrapper, store }
 }
