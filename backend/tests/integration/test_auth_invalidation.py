@@ -29,6 +29,7 @@ from app.schemas.auth import RefreshRequest
 from app.schemas.developer import ApiTokenCreate
 from app.security.jwt import create_access_token, create_refresh_token
 from app.security.token_store import store_refresh_token
+from app.services.admin_bootstrap import AdminBootstrapError, bootstrap_admin
 from app.services.dev_auth import get_dev_auth_context, hash_api_token
 
 
@@ -313,4 +314,59 @@ async def test_token_creation_race_with_disable_has_no_active_token_survivor(
         if user_ids:
             await _cleanup_users(session_factory, user_ids)
         await redis.aclose()
+        await engine.dispose()
+
+
+async def test_admin_bootstrap_allows_exactly_one_winner_on_postgresql() -> None:
+    engine = create_async_engine(_database_url())
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    suffix = uuid4().hex[:12]
+    user_ids: list[int] = []
+
+    async def promote(username: str) -> User | Exception:
+        async with session_factory() as session:
+            try:
+                return await bootstrap_admin(session, username)
+            except Exception as exc:
+                await session.rollback()
+                return exc
+
+    try:
+        async with session_factory() as session:
+            existing_admin = (
+                await session.execute(select(User.id).where(User.is_admin.is_(True)).limit(1))
+            ).scalar_one_or_none()
+        if existing_admin is not None:
+            pytest.fail("integration database contains an unexpected administrator")
+
+        first = await _create_user(session_factory, suffix=f"bootstrap-a-{suffix}")
+        second = await _create_user(session_factory, suffix=f"bootstrap-b-{suffix}")
+        user_ids.extend([first.id, second.id])
+
+        results = await asyncio.gather(
+            promote(first.username),
+            promote(second.username),
+        )
+
+        winners = [result for result in results if isinstance(result, User)]
+        losers = [result for result in results if isinstance(result, Exception)]
+        assert len(winners) == 1
+        assert len(losers) == 1
+        assert isinstance(losers[0], AdminBootstrapError)
+        assert str(losers[0]) == "an administrator already exists"
+
+        async with session_factory() as session:
+            promoted_users = (
+                await session.execute(
+                    select(User).where(
+                        User.id.in_(user_ids),
+                        User.is_admin.is_(True),
+                    )
+                )
+            ).scalars().all()
+        assert len(promoted_users) == 1
+        assert promoted_users[0].id == winners[0].id
+    finally:
+        if user_ids:
+            await _cleanup_users(session_factory, user_ids)
         await engine.dispose()
