@@ -194,3 +194,91 @@ async def test_real_redis_cancel_vs_claim_has_one_winner(monkeypatch: pytest.Mon
             await client.delete(item_key, status_key)
     finally:
         await client.aclose()
+
+
+async def test_real_redis_recovers_claimed_work_but_quarantines_sending_work() -> None:
+    client = redis_async.from_url(integration_redis_url(), decode_responses=True)
+    now = datetime.now(timezone.utc)
+    claimed_id = f"integration-claimed-crash-{uuid4()}"
+    sending_id = f"integration-sending-crash-{uuid4()}"
+
+    async def seed(outbox_id: str) -> None:
+        payload = json.dumps(
+            {
+                "version": 2,
+                "state": "queued",
+                "attempts": 0,
+                "user_id": 1,
+                "send_payload": {},
+                "original_message": {"subject": "crash-test"},
+            }
+        )
+        await client.set(delayed_send._item_key(outbox_id), payload)
+        await client.set(delayed_send._status_key(outbox_id), "queued")
+        await client.zadd(delayed_send.OUTBOX_SCHEDULE_KEY, {outbox_id: now.timestamp()})
+
+    async def cleanup(outbox_id: str) -> None:
+        await client.zrem(delayed_send.OUTBOX_SCHEDULE_KEY, outbox_id)
+        await client.zrem(delayed_send.OUTBOX_PROCESSING_KEY, outbox_id)
+        await client.delete(
+            delayed_send._item_key(outbox_id),
+            delayed_send._status_key(outbox_id),
+        )
+
+    try:
+        # A worker that dies after claim but before the external side effect is safe
+        # to requeue because no send attempt has started.
+        await seed(claimed_id)
+        claimed = await delayed_send._claim_due_email(client, now)
+        assert claimed is not None and claimed[0] == claimed_id
+        await client.zadd(
+            delayed_send.OUTBOX_PROCESSING_KEY,
+            {claimed_id: now.timestamp() - 1},
+        )
+
+        await delayed_send._recover_expired_processing(client, now)
+
+        assert await client.get(delayed_send._status_key(claimed_id)) == "queued"
+        assert await client.zscore(delayed_send.OUTBOX_SCHEDULE_KEY, claimed_id) is not None
+        recovered_payload = json.loads(await client.get(delayed_send._item_key(claimed_id)))
+        assert recovered_payload["state"] == "queued"
+        assert "claim_token" not in recovered_payload
+
+        reclaimed = await asyncio.gather(
+            delayed_send._claim_due_email(client, now),
+            delayed_send._claim_due_email(client, now),
+        )
+        assert sum(item is not None for item in reclaimed) == 1
+
+        # Once the worker has crossed into "sending", a crash has an unknown
+        # external result. Recovery must quarantine it instead of retrying.
+        await seed(sending_id)
+        sending_claim = await delayed_send._claim_due_email(client, now)
+        assert sending_claim is not None and sending_claim[0] == sending_id
+        await delayed_send._transition_to_sending(
+            client,
+            sending_id,
+            sending_claim[1],
+            now,
+        )
+        await client.zadd(
+            delayed_send.OUTBOX_PROCESSING_KEY,
+            {sending_id: now.timestamp() - 1},
+        )
+
+        await delayed_send._recover_expired_processing(client, now)
+
+        assert await client.get(delayed_send._status_key(sending_id)) == "uncertain"
+        assert await client.zscore(delayed_send.OUTBOX_SCHEDULE_KEY, sending_id) is None
+        assert await client.zscore(delayed_send.OUTBOX_PROCESSING_KEY, sending_id) is None
+        uncertain_payload = json.loads(await client.get(delayed_send._item_key(sending_id)))
+        assert uncertain_payload["state"] == "uncertain"
+        assert uncertain_payload["last_error_code"] == "worker_interrupted"
+
+        await delayed_send._recover_expired_processing(client, now)
+        assert await client.get(delayed_send._status_key(sending_id)) == "uncertain"
+        assert await client.zscore(delayed_send.OUTBOX_SCHEDULE_KEY, sending_id) is None
+    finally:
+        await cleanup(claimed_id)
+        await cleanup(sending_id)
+        await client.aclose()
