@@ -80,7 +80,7 @@ def main() -> int:
     if migration.returncode:
         return migration.returncode
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-m", "integration"],
+        [sys.executable, "-m", "pytest", "-q", "-m", "integration and not stalwart"],
         env=env,
         check=False,
     ).returncode

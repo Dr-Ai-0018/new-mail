@@ -70,6 +70,15 @@ Set-Location '.\backend'
 uv run python -m scripts.run_integration
 ```
 
+The live Stalwart checks are intentionally separate because they create random
+temporary accounts on the configured mail domain. The runner removes them in
+`finally` blocks and still uses only `kbmail_test` for local database state:
+
+```powershell
+Set-Location 'C:\path\to\KB Mail\backend'
+uv run python -m scripts.run_stalwart_integration
+```
+
 ## Production containers
 
 `docker-compose.prod.yml` builds the frontend nginx image and backend image,

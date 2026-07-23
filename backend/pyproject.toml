@@ -37,4 +37,5 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 markers = [
     "integration: requires dedicated PostgreSQL and Redis services",
+    "stalwart: requires explicit access to the configured Stalwart service",
 ]
