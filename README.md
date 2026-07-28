@@ -5,7 +5,8 @@ and Stalwart JMAP.
 
 ## Windows development startup
 
-Run each long-lived process in its own PowerShell window.
+Run each long-lived process in its own PowerShell window. Start each window
+from the cloned repository root.
 
 ### 1. Start Memurai with native PowerShell
 
@@ -29,7 +30,7 @@ This workstation currently uses the `postgresql-x64-17` Windows service.
 ### 3. Start the backend
 
 ```powershell
-Set-Location 'C:\path\to\KB Mail\backend'
+Set-Location '.\backend'
 uv sync --frozen
 uv run python -m scripts.run_dev
 ```
@@ -43,7 +44,7 @@ Health endpoint:`http://127.0.0.1:8200/api/v1/health`.
 ### 4. Start the frontend
 
 ```powershell
-Set-Location 'C:\path\to\KB Mail\frontend'
+Set-Location '.\frontend'
 pnpm install --frozen-lockfile
 pnpm dev
 ```
@@ -55,10 +56,10 @@ Vite serves `http://127.0.0.1:5200` and proxies `/api` to the backend at
 ## Quality gates
 
 ```powershell
-Set-Location 'C:\path\to\KB Mail\backend'
+Set-Location '.\backend'
 uv run pytest -q -m "not integration"
 
-Set-Location 'C:\path\to\KB Mail\frontend'
+Set-Location '.\frontend'
 pnpm lint:check
 pnpm type-check
 pnpm test:coverage
@@ -70,7 +71,6 @@ local PostgreSQL and Memurai services. It creates/uses only `kbmail_test` and
 Redis DB 15; it refuses non-local hosts unless explicitly overridden:
 
 ```powershell
-Set-Location 'C:\path\to\KB Mail'
 Set-Location '.\backend'
 uv run python -m scripts.run_integration
 ```
@@ -80,7 +80,7 @@ temporary accounts on the configured mail domain. The runner removes them in
 `finally` blocks and still uses only `kbmail_test` for local database state:
 
 ```powershell
-Set-Location 'C:\path\to\KB Mail\backend'
+Set-Location '.\backend'
 uv run python -m scripts.run_stalwart_integration
 ```
 

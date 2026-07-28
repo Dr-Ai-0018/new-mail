@@ -36,7 +36,7 @@ After registering and verifying the intended operator account, promote it once
 from PowerShell:
 
 ```powershell
-Set-Location 'C:\path\to\KB Mail\backend'
+Set-Location '.\backend'
 uv run python -m scripts.bootstrap_admin --username '<existing-username>'
 ```
 
