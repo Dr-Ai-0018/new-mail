@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # JWT
-    jwt_secret: str = "change-me-jwt-secret"
+    jwt_secret: str = "change-me-jwt-secret-at-least-32-bytes"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
@@ -75,7 +75,7 @@ settings = Settings()
 
 _INSECURE_DEFAULTS = {
     "change-me-in-production",
-    "change-me-jwt-secret",
+    "change-me-jwt-secret-at-least-32-bytes",
     "change-me-32-byte-aes-key-here!!",
 }
 

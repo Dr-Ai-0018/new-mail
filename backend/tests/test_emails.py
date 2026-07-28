@@ -284,3 +284,8 @@ def test_settings_parse_cors_origins_default():
         aes_key="12345678901234567890123456789012",
     )
     assert settings.cors_origins == ["http://127.0.0.1:5200", "http://localhost:5200"]
+
+
+def test_default_development_jwt_placeholder_meets_hs256_minimum_length():
+    settings = Settings(_env_file=None, debug=True)
+    assert len(settings.jwt_secret.encode()) >= 32
