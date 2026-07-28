@@ -22,18 +22,24 @@ is the supported local path; do not launch a second ad-hoc `redis-server`.
 
 ```powershell
 Get-Service -Name 'postgresql*'
-Start-Service -Name 'postgresql-x64-17'
+Start-Service -Name '<your-postgresql-service-name>'
 ```
 
-This workstation currently uses the `postgresql-x64-17` Windows service.
+Use the service name returned by the first command.
 
 ### 3. Start the backend
 
 ```powershell
 Set-Location '.\backend'
+if (-not (Test-Path '.env')) { Copy-Item '.env.example' '.env' }
 uv sync --frozen
 uv run python -m scripts.run_dev
 ```
+
+Before the first start, replace the placeholder secrets and deployment-specific
+`STALWART_URL`, `MAIL_DOMAIN`, and `DEV_API_ERROR_DOCS_URL` values in
+`backend/.env`. The file is ignored by Git; `.env.example` contains only
+anonymous examples safe to publish.
 
 The native backend defaults to `http://127.0.0.1:8200`; override
 `KBMAIL_BACKEND_HOST` / `KBMAIL_BACKEND_PORT` in `backend/.env`.
@@ -66,8 +72,8 @@ pnpm test:coverage
 pnpm build-only
 ```
 
-On this Windows workstation, the integration runner uses the already-running
-local PostgreSQL and Memurai services. It creates/uses only `kbmail_test` and
+The integration runner uses already-running local PostgreSQL and Memurai
+services. It creates/uses only `kbmail_test` and
 Redis DB 15; it refuses non-local hosts unless explicitly overridden:
 
 ```powershell
