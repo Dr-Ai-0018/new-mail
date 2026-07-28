@@ -1,5 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+// @vitest-environment jsdom
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import EmailDetail from '../EmailDetail.vue'
 import { useEmailStore } from '@/stores/email'
@@ -10,6 +12,8 @@ const { fetchWithAuthMock, toastErrorMock } = vi.hoisted(() => ({
   fetchWithAuthMock: vi.fn(),
   toastErrorMock: vi.fn(),
 }))
+
+enableAutoUnmount(afterEach)
 
 vi.mock('@/api/client', () => ({
   api: { fetchWithAuth: fetchWithAuthMock },
