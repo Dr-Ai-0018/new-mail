@@ -1,7 +1,26 @@
 # KB Mail
 
+[![CI](https://github.com/Dr-Ai-0018/new-mail/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Dr-Ai-0018/new-mail/actions/workflows/ci.yml)
+
 KB Mail is a Vue 3 + FastAPI mail client backed by PostgreSQL, Redis/Memurai,
 and Stalwart JMAP.
+
+Current release: **v0.3.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
+## Features
+
+- Mailbox, thread, draft, attachment, search, filter, archive, trash, and
+  read/star workflows over Stalwart JMAP.
+- Durable delayed sending with a configurable undo window and crash-safe
+  PostgreSQL/Redis coordination.
+- Responsive Vue interface with dark mode, keyboard shortcuts, command palette,
+  reduced-motion support, and modal focus management.
+- User settings, session management, developer mailboxes/API tokens, quotas,
+  audit logs, and administrator governance.
+- Runtime deployment identity and mail-domain configuration through ignored
+  environment files; public defaults and tests use anonymous example domains.
+- Native Windows development with PostgreSQL and Memurai, plus production
+  container definitions and GitHub Actions quality gates.
 
 ## Windows development startup
 
