@@ -11,6 +11,8 @@ permissions:
 jobs:
   backend-unit:
     runs-on: ubuntu-latest
+    env:
+      DEBUG: "true"
     defaults:
       run:
         working-directory: backend
