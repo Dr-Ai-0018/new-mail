@@ -5,7 +5,7 @@ import time
 
 import requests
 
-base = os.getenv("KBM_API_BASE", "http://localhost:8000/api/dev/v1")
+base = os.getenv("KBM_API_BASE", "http://127.0.0.1:8200/api/dev/v1")
 headers = {"Authorization": f"Bearer {os.environ['KBM_TOKEN']}"}
 
 mailbox = requests.post(

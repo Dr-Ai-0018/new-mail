@@ -31,11 +31,14 @@ This workstation currently uses the `postgresql-x64-17` Windows service.
 ```powershell
 Set-Location 'C:\path\to\KB Mail\backend'
 uv sync --frozen
-uv run python -m app.bootstrap_db
-uv run uvicorn app.main:app --reload --port 8000
+uv run python -m scripts.run_dev
 ```
 
-Health endpoint:`http://localhost:8000/api/v1/health`.
+The native backend defaults to `http://127.0.0.1:8200`; override
+`KBMAIL_BACKEND_HOST` / `KBMAIL_BACKEND_PORT` in `backend/.env`.
+During native development, `app.main` checks the schema on startup and applies
+pending Alembic migrations when `DEBUG=true` and `AUTO_MIGRATE_ON_STARTUP=true`.
+Health endpoint:`http://127.0.0.1:8200/api/v1/health`.
 
 ### 4. Start the frontend
 
@@ -45,7 +48,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Vite serves `http://localhost:5400` and proxies `/api` to port 8000.
+Vite serves `http://127.0.0.1:5200` and proxies `/api` to the backend at
+`http://127.0.0.1:8200`. Override the pair in `frontend/.env.local` with
+`KBMAIL_FRONTEND_PORT` / `KBMAIL_BACKEND_ORIGIN`.
 
 ## Quality gates
 

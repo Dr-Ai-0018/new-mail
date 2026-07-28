@@ -15,10 +15,12 @@ FastAPI backend for KB Mail.
 ## Local Development
 
 ```bash
-uv run uvicorn app.main:app --reload --port 8000
+uv run python -m scripts.run_dev
 ```
 
-The app expects configuration from `.env`.
+The app expects configuration from `.env`. The native development server
+defaults to `127.0.0.1:8200`; override `KBMAIL_BACKEND_HOST` or
+`KBMAIL_BACKEND_PORT` in `.env` when needed.
 
 ## Test
 

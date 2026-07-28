@@ -270,9 +270,9 @@ def test_settings_parse_cors_origins_from_csv():
         secret_key="test-secret",
         jwt_secret="test-jwt-secret",
         aes_key="12345678901234567890123456789012",
-        cors_origins="http://localhost:5400,https://mail.example.com",
+        cors_origins="http://localhost:5200,https://mail.example.com",
     )
-    assert settings.cors_origins == ["http://localhost:5400", "https://mail.example.com"]
+    assert settings.cors_origins == ["http://localhost:5200", "https://mail.example.com"]
 
 
 def test_settings_parse_cors_origins_default():
@@ -283,4 +283,4 @@ def test_settings_parse_cors_origins_default():
         jwt_secret="test-jwt-secret",
         aes_key="12345678901234567890123456789012",
     )
-    assert settings.cors_origins == ["http://localhost:5400", "http://localhost:5173"]
+    assert settings.cors_origins == ["http://127.0.0.1:5200", "http://localhost:5200"]

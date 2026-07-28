@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     app_name: str = "KB Mail"
     debug: bool = False
     secret_key: str = "change-me-in-production"
+    kbmail_backend_host: str = "127.0.0.1"
+    kbmail_backend_port: int = 8200
 
     # Database
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/kbmail"
@@ -48,7 +50,7 @@ class Settings(BaseSettings):
     admin_username: str = ""  # 已弃用；公网注册/登录不再按用户名自动提权
 
     # CORS
-    cors_origins: list[str] = ["http://localhost:5400", "http://localhost:5173"]
+    cors_origins: list[str] = ["http://127.0.0.1:5200", "http://localhost:5200"]
 
     @field_validator("cors_origins", mode="before")
     @classmethod
