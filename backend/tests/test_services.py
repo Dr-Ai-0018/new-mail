@@ -92,7 +92,7 @@ class FakeAdminJmapContext:
             return FakeResponse({
                 "methodResponses": [
                     ["x:Domain/query", {"ids": ["domain-1"]}, "c1"],
-                    ["x:Domain/get", {"list": [{"id": "domain-1", "name": "example.com", "aliases": []}]}, "c2"],
+                    ["x:Domain/get", {"list": [{"id": "domain-1", "name": "example.test", "aliases": []}]}, "c2"],
                 ]
             })
 
@@ -102,7 +102,7 @@ class FakeAdminJmapContext:
             self.account = {
                 "id": "acc-1",
                 "name": created["name"],
-                "emailAddress": f'{created["name"]}@example.com',
+                "emailAddress": f'{created["name"]}@example.test',
                 "description": created["description"],
                 "credentials": created["credentials"],
             }
@@ -501,7 +501,7 @@ async def test_stalwart_admin_methods(monkeypatch):
     assert listed == [{
         "id": "acc-1",
         "name": "tester",
-        "emailAddress": "tester@example.com",
+        "emailAddress": "tester@example.test",
         "description": "Renamed",
         "credentials": [{"@type": "Password", "secret": new_password}],
     }]

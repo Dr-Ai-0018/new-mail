@@ -4,6 +4,8 @@ import pytest
 from fastapi import Depends, FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 
+from app.config import settings
+from app.exceptions import DevApiError
 from app.main import app
 from app.middleware.error_handler import register_exception_handlers
 from app.middleware.rate_limit import rate_limit
@@ -67,6 +69,24 @@ async def test_error_handler_returns_json_for_http_and_unhandled_exceptions():
     assert http_error_response.json()["error"] == "HTTPError"
     assert boom_response.status_code == 500
     assert boom_response.json()["error"] == "InternalServerError"
+
+
+@pytest.mark.asyncio
+async def test_developer_error_docs_use_runtime_configuration(monkeypatch):
+    monkeypatch.setattr(settings, "dev_api_error_docs_url", "https://docs.example.test/errors/")
+    test_app = FastAPI()
+    register_exception_handlers(test_app)
+
+    @test_app.get("/api/dev/v1/boom")
+    async def dev_error():
+        raise DevApiError("sample_error", "sample")
+
+    transport = ASGITransport(app=test_app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.get("/api/dev/v1/boom")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["doc"] == "https://docs.example.test/errors#sample_error"
 
 
 @pytest.mark.asyncio

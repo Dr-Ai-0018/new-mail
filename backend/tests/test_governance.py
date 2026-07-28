@@ -97,7 +97,7 @@ async def test_admin_developer_shape_quota_suspend_and_token_revocation(
             [
                 ManagedMailbox(
                     owner_user_id=user.id,
-                    address=f"quota-{index}@example.com",
+                    address=f"quota-{index}@example.test",
                     stalwart_username=f"quota-{index}",
                     encrypted_app_password=encrypt("secret"),
                     label=f"Quota {index}",
@@ -181,7 +181,7 @@ async def test_admin_mailbox_governance_shape_filter_suspend_and_delete(
     async with session_factory() as session:
         mailbox = ManagedMailbox(
             owner_user_id=user.id,
-            address="governed@example.com",
+            address="governed@example.test",
             stalwart_username="governed",
             encrypted_app_password=encrypt("secret"),
             label="Governed",
@@ -252,7 +252,7 @@ async def test_dev_metrics_admin_stats_and_health(
     async with session_factory() as session:
         mailbox = ManagedMailbox(
             owner_user_id=user.id,
-            address="metrics@example.com",
+            address="metrics@example.test",
             stalwart_username="metrics",
             encrypted_app_password=encrypt("secret"),
             label="Metrics",

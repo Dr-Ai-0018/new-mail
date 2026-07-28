@@ -11,7 +11,7 @@ from app.services.admin_bootstrap import AdminBootstrapError, bootstrap_admin
 def _user(username: str, *, active: bool = True) -> User:
     return User(
         username=username,
-        email=f"{username}@example.com",
+        email=f"{username}@example.test",
         display_name=username,
         hashed_password=hash_password("StrongPass1"),
         stalwart_username=username,

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     mail_domain: str = "example.com"
     stalwart_management_mode: Literal["legacy", "auto", "modern"] = "legacy"
 
+    # Developer API documentation
+    dev_api_error_docs_url: str = "https://docs.example.com/api/errors"
+
     # AES encryption for app-passwords
     aes_key: str = "change-me-32-byte-aes-key-here!!"  # 必须32字节
 

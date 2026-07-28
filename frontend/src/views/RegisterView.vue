@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { getPublicConfig } from '@/api/config'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -11,6 +12,16 @@ const displayName = ref('')
 const password = ref('')
 const confirmPassword = ref('')
 const error = ref('')
+const mailDomain = ref('example.com')
+
+onMounted(async () => {
+  try {
+    const config = await getPublicConfig()
+    mailDomain.value = config.mail_domain
+  } catch {
+    // Keep the anonymous fallback so registration remains usable during transient config failures.
+  }
+})
 
 async function handleRegister() {
   error.value = ''
@@ -45,7 +56,7 @@ async function handleRegister() {
         </svg>
       </div>
       <h1 class="auth-title">Create account</h1>
-      <p class="auth-subtitle">Get your @example.com email address</p>
+      <p class="auth-subtitle">Get your @{{ mailDomain }} email address</p>
 
       <form @submit.prevent="handleRegister" class="auth-form">
         <div class="field">
@@ -61,7 +72,7 @@ async function handleRegister() {
             maxlength="32"
             required
           />
-          <span class="field-hint">{{ username || 'username' }}@example.com</span>
+          <span class="field-hint">{{ username || 'username' }}@{{ mailDomain }}</span>
         </div>
         <div class="field">
           <label class="field-label">Display name</label>

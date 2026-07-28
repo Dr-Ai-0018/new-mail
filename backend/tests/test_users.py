@@ -269,7 +269,7 @@ async def _seed_developer_resources(session_factory, user, admin_user, token_pla
         )
         mailbox = ManagedMailbox(
             owner_user_id=user.id,
-            address="cleanup@example.com",
+            address="cleanup@example.test",
             stalwart_username="cleanup",
             encrypted_app_password=encrypt("secret"),
             label="Cleanup",

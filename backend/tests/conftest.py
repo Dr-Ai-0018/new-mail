@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.config import settings
 from app.database import Base, get_db
 from app.deps import get_jmap_client
 from app.main import app
@@ -21,6 +22,7 @@ from app.models.user import User
 from app.redis import close_redis
 from app.security.crypto import encrypt
 from app.services.system_config import clear_system_config_cache
+from app.services.stalwart_admin import stalwart_admin
 from app.security.jwt import create_access_token
 from app.security.password import hash_password
 
@@ -304,6 +306,16 @@ async def reset_db(session_factory):
 
 
 @pytest.fixture(autouse=True)
+def anonymous_deployment_config(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+    """Keep tests independent from deployment-specific values in local .env."""
+    if request.node.get_closest_marker("stalwart"):
+        return
+    monkeypatch.setattr(settings, "mail_domain", "example.test")
+    monkeypatch.setattr(settings, "dev_api_error_docs_url", "https://docs.example.test/api/errors")
+    monkeypatch.setattr(stalwart_admin, "mail_domain", "example.test")
+
+
+@pytest.fixture(autouse=True)
 async def fake_redis(monkeypatch: pytest.MonkeyPatch):
     redis_instance = fakeredis.aioredis.FakeRedis(decode_responses=True)
     import app.redis as redis_module
@@ -352,7 +364,7 @@ async def user(session_factory) -> User:
     async with session_factory() as session:
         user = User(
             username="testuser",
-            email="testuser@example.com",
+            email="testuser@example.test",
             display_name="Test User",
             hashed_password=hash_password("StrongPass1"),
             stalwart_username="testuser",
@@ -370,7 +382,7 @@ async def admin_user(session_factory) -> User:
     async with session_factory() as session:
         user = User(
             username="admin",
-            email="admin@example.com",
+            email="admin@example.test",
             display_name="Admin User",
             hashed_password=hash_password("StrongPass1"),
             stalwart_username="admin",

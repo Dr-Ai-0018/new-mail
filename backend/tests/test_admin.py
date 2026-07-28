@@ -90,7 +90,7 @@ async def test_admin_disable_suspends_developer_resources(
         )
         mailbox = ManagedMailbox(
             owner_user_id=user.id,
-            address="disabled-dev@example.com",
+            address="disabled-dev@example.test",
             stalwart_username="disabled-dev",
             encrypted_app_password=b"encrypted",
             label="Disabled developer mailbox",

@@ -94,7 +94,7 @@ async def test_dev_mailbox_crud_quota_reserved_names_and_audit(
     )
     assert created.status_code == 201
     mailbox = created.json()["mailbox"]
-    assert mailbox["address"] == "buildbot@example.com"
+    assert mailbox["address"] == "buildbot@example.test"
     assert created_remote == ["buildbot"]
 
     listed = await client.get("/api/dev/v1/mailboxes", headers=_headers(token))
@@ -145,7 +145,7 @@ async def test_dev_mailbox_cross_owner_is_hidden(
     async with session_factory() as session:
         other = User(
             username="mailowner",
-            email="mailowner@example.com",
+            email="mailowner@example.test",
             display_name="Mailbox Owner",
             hashed_password=hash_password("StrongPass1"),
             stalwart_username="mailowner",
@@ -156,7 +156,7 @@ async def test_dev_mailbox_cross_owner_is_hidden(
         await session.flush()
         mailbox = ManagedMailbox(
             owner_user_id=other.id,
-            address="secretbox@example.com",
+            address="secretbox@example.test",
             stalwart_username="secretbox",
             encrypted_app_password=encrypt("secret"),
             label="Secret",
@@ -194,7 +194,7 @@ async def test_dev_mailbox_delete_restores_remote_account_when_db_commit_fails(
     async with session_factory() as session:
         mailbox = ManagedMailbox(
             owner_user_id=user.id,
-            address="compensate@example.com",
+            address="compensate@example.test",
             stalwart_username="compensate",
             encrypted_app_password=encrypt("old-password"),
             label="Compensate",
@@ -261,7 +261,7 @@ async def test_dev_message_full_flow_with_fake_jmap(
     async with session_factory() as session:
         mailbox = ManagedMailbox(
             owner_user_id=user.id,
-            address="robot@example.com",
+            address="robot@example.test",
             stalwart_username="robot",
             encrypted_app_password=encrypt("secret"),
             label="Robot",
@@ -309,7 +309,7 @@ async def test_dev_message_full_flow_with_fake_jmap(
     )
     assert sent.status_code == 200
     assert sent.json() == {"status": "sent", "messageId": "sent-1"}
-    assert fake_jmap_client.sent_payloads[0]["from_email"] == "robot@example.com"
+    assert fake_jmap_client.sent_payloads[0]["from_email"] == "robot@example.test"
 
     marked = await client.post(
         f"/api/dev/v1/mailboxes/{mailbox_id}/messages/batch",
@@ -356,7 +356,7 @@ async def test_dev_rate_limit_and_send_redline_fail_closed(
         session.add(SystemConfig(key="developer_send_limit_per_hour", value=1, updated_by=user.id))
         mailbox = ManagedMailbox(
             owner_user_id=user.id,
-            address="ratelimit@example.com",
+            address="ratelimit@example.test",
             stalwart_username="ratelimit",
             encrypted_app_password=encrypt("secret"),
             label="Rate Limit",
@@ -599,7 +599,7 @@ async def test_expired_token_suspended_profile_and_user_isolation(
 
     second_user = User(
         username="otherdev",
-        email="otherdev@example.com",
+        email="otherdev@example.test",
         display_name="Other Developer",
         hashed_password=hash_password("StrongPass1"),
         stalwart_username="otherdev",

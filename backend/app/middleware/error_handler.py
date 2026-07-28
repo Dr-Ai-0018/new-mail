@@ -8,9 +8,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 
+from app.config import settings
 from app.exceptions import DevApiError, StalwartError
 
 logger = logging.getLogger(__name__)
+
+
+def _dev_api_error_doc(code: str) -> str:
+    return f"{settings.dev_api_error_docs_url.rstrip('/')}#{code}"
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -23,7 +28,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "error": {
                     "code": exc.code,
                     "message": exc.message,
-                    "doc": f"https://docs.example.com/docs/api/errors#{exc.code}",
+                    "doc": _dev_api_error_doc(exc.code),
                 }
             },
         )
@@ -37,7 +42,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "error": {
                         "code": "validation_error",
                         "message": "Request validation failed",
-                        "doc": "https://docs.example.com/docs/api/errors#validation_error",
+                        "doc": _dev_api_error_doc("validation_error"),
                     }
                 },
             )
@@ -63,7 +68,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "error": {
                         "code": "upstream_error",
                         "message": "Mail service temporarily unavailable",
-                        "doc": "https://docs.example.com/docs/api/errors#upstream_error",
+                        "doc": _dev_api_error_doc("upstream_error"),
                     }
                 },
             )
@@ -85,7 +90,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "error": {
                         "code": "upstream_error",
                         "message": "Mail service temporarily unavailable",
-                        "doc": "https://docs.example.com/docs/api/errors#upstream_error",
+                        "doc": _dev_api_error_doc("upstream_error"),
                     }
                 },
             )
@@ -108,7 +113,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "error": {
                         "code": "upstream_error",
                         "message": "Developer API request failed",
-                        "doc": "https://docs.example.com/docs/api/errors#upstream_error",
+                        "doc": _dev_api_error_doc("upstream_error"),
                     }
                 },
             )
