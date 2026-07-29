@@ -23,11 +23,19 @@ KBMAIL_FILTER_METADATA_PREFIX = "# KBMAIL_FILTERS "
 class JMAPClient:
     """每次操作用指定用户的凭据连接 Stalwart JMAP"""
 
-    def __init__(self, username: str, app_password: str, http_client: httpx.AsyncClient):
+    def __init__(
+        self,
+        username: str,
+        app_password: str,
+        http_client: httpx.AsyncClient,
+        *,
+        session_cache_enabled: bool = True,
+    ):
         self.base_url = settings.stalwart_url.rstrip("/")
         self.username = username
         self.auth = (username, app_password)
         self._http = http_client
+        self._session_cache_enabled = session_cache_enabled
         self._session: dict | None = None
         self._api_url: str | None = None
         self._account_id: str | None = None
@@ -91,7 +99,7 @@ class JMAPClient:
     async def _ensure_session(self) -> None:
         if self._session:
             return
-        if await self._load_cached_session():
+        if self._session_cache_enabled and await self._load_cached_session():
             return
         try:
             r = await self._http.get(f"{self.base_url}/jmap/session", auth=self.auth)
@@ -127,7 +135,8 @@ class JMAPClient:
 
         session_data = r.json()
         self._apply_session(session_data)
-        await self._store_session_cache(session_data)
+        if self._session_cache_enabled:
+            await self._store_session_cache(session_data)
 
     async def _call(self, using: list[str], method_calls: list) -> dict:
         await self._ensure_session()

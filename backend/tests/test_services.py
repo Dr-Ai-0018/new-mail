@@ -511,6 +511,18 @@ async def test_stalwart_admin_methods(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_stalwart_admin_verify_configured_domain_is_read_only(monkeypatch):
+    client = StalwartAdminClient()
+    client.management_mode = "modern"
+    fake_context = FakeAdminJmapContext()
+    monkeypatch.setattr(client, "_client", lambda: fake_context)
+
+    assert await client.verify_configured_domain() == "verified"
+    method_names = [call[2]["methodCalls"][0][0] for call in fake_context.calls]
+    assert method_names == ["x:Domain/query"]
+
+
+@pytest.mark.asyncio
 async def test_stalwart_admin_falls_back_to_legacy_for_compatibility(monkeypatch):
     client = StalwartAdminClient()
     client.management_mode = "auto"

@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import json
+import logging
+
+import pytest
+
+from app.services.account_reconcile import ReconcileResult
+from scripts import account_reconcile
+
+
+class StubService:
+    def __init__(self, result: ReconcileResult):
+        self.result = result
+        self.inspected: tuple[str, str | None] | None = None
+
+    async def preflight(self) -> ReconcileResult:
+        return self.result
+
+    async def inspect(self, username: str, stalwart_username: str | None) -> ReconcileResult:
+        self.inspected = (username, stalwart_username)
+        return self.result
+
+
+def _result() -> ReconcileResult:
+    return ReconcileResult(
+        environment="production",
+        targets={
+            "database": {"host": "db.example.test", "database": "kbmail"},
+            "redis": {"host": "redis.example.test", "db": "0"},
+            "stalwart": {"origin": "https://mail.example.test", "domain": "example.test", "management_mode": "modern"},
+        },
+        service_status={"config": "available", "database": "available", "redis": "available", "stalwart_management": "available", "stalwart_domain": "verified"},
+    )
+
+
+def test_preflight_json_uses_stable_schema_and_redacts_secrets(capsys):
+    service = StubService(_result())
+
+    assert account_reconcile.main(["preflight", "--json"], service=service) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert list(payload) == [
+        "environment",
+        "errors",
+        "jmap_status",
+        "mapping_state",
+        "schema_version",
+        "service_status",
+        "targets",
+    ]
+    assert "password" not in json.dumps(payload).casefold()
+
+
+def test_json_mode_temporarily_suppresses_logs_and_restores_logging(monkeypatch, capsys):
+    service = StubService(_result())
+    logger = logging.getLogger("account-reconcile-test")
+    original_disable = logging.root.manager.disable
+    calls: list[bool] = []
+
+    async def preflight_with_log() -> ReconcileResult:
+        logger.warning("must not prefix JSON")
+        calls.append(logging.root.manager.disable >= logging.CRITICAL)
+        return service.result
+
+    monkeypatch.setattr(service, "preflight", preflight_with_log)
+    assert account_reconcile.main(["preflight", "--json"], service=service) == 0
+
+    assert calls == [True]
+    assert logging.root.manager.disable == original_disable
+    assert "must not prefix JSON" not in capsys.readouterr().out
+
+
+def test_inspect_forwards_only_account_names_and_returns_mapping_exit_code(capsys):
+    result = _result()
+    result.mapping_state = "conflict"
+    service = StubService(result)
+
+    assert account_reconcile.main(
+        ["inspect", "--username", "local", "--stalwart-username", "remote"], service=service
+    ) == 5
+
+    assert service.inspected == ("local", "remote")
+    output = capsys.readouterr().out
+    assert "mapping_state: conflict" in output
+    assert "database_target: db.example.test/kbmail" in output
+
+
+def test_cli_rejects_password_arguments():
+    with pytest.raises(SystemExit) as exc:
+        account_reconcile.main(["inspect", "--username", "operator", "--password", "secret"])
+
+    assert exc.value.code == 2

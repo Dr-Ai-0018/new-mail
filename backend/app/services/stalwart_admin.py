@@ -379,6 +379,16 @@ class StalwartAdminClient:
         except Exception as exc:
             self._raise_stalwart_error(exc, "获取账户列表失败")
 
+    async def _modern_verify_configured_domain(self, client: httpx.AsyncClient) -> str:
+        await self._resolve_domain(client)
+        return "verified"
+
+    async def _legacy_verify_configured_domain(self, client: httpx.AsyncClient) -> str:
+        # Legacy principal APIs cannot query x:Domain. A management read still
+        # proves the legacy control plane is reachable without claiming domain proof.
+        await self._legacy_list_accounts(client)
+        return "not_applicable"
+
     async def create_account(self, username: str, display_name: str) -> str:
         return await self._run_with_fallback(
             "create_account",
@@ -433,6 +443,15 @@ class StalwartAdminClient:
             None,
             self._modern_list_accounts,
             self._legacy_list_accounts,
+        )
+
+    async def verify_configured_domain(self) -> str:
+        """Read-only management/domain check used by deployment preflight."""
+        return await self._run_with_fallback(
+            "verify_configured_domain",
+            None,
+            self._modern_verify_configured_domain,
+            self._legacy_verify_configured_domain,
         )
 
 
