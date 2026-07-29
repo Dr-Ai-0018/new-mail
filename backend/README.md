@@ -70,9 +70,11 @@ Why not `AppPassword` objects yet:
 - `MAIL_DOMAIN`: mailbox domain used when creating accounts
 - `DATABASE_URL`: PostgreSQL async connection string
 - `REDIS_URL`: Redis connection string
+- `KBMAIL_ENV`: `development` (local data) or `production` (live data).
 
 ## Notes
 
 - Redis is optional for some cache paths, but auth-sensitive flows do not fully fail open.
-- In non-debug mode, placeholder secrets are rejected at startup.
+- In `KBMAIL_ENV=production`, placeholder secrets and development-only schema
+  behavior are rejected at startup.
 - Database schema alignment is enforced on startup by `app/schema_guard.py`.

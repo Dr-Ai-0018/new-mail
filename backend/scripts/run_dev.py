@@ -8,6 +8,9 @@ from pathlib import Path
 import uvicorn
 from dotenv import load_dotenv
 
+from app.config import Settings
+from app.services.environment_guard import require_development
+
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8200
@@ -30,6 +33,7 @@ def dev_port() -> int:
 
 def main() -> None:
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+    require_development("the native development server", config=Settings())
     uvicorn.run(
         "app.main:app",
         host=dev_host(),

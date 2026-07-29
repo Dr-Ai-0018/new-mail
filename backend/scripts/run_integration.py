@@ -12,6 +12,7 @@ import asyncpg
 from sqlalchemy.engine import make_url
 
 from app.config import settings
+from app.services.environment_guard import require_development
 
 
 TEST_DATABASE = "kbmail_test"
@@ -28,6 +29,7 @@ def require_local_service(host: str | None, service: str) -> None:
 
 
 def integration_urls() -> tuple[str, str, str]:
+    require_development("the integration test runner")
     database = make_url(settings.database_url)
     if not database.drivername.startswith("postgresql"):
         raise RuntimeError("Integration runner requires PostgreSQL")

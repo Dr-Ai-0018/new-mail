@@ -3,8 +3,14 @@
 import json
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_INSECURE_DEFAULTS = {
+    "change-me-in-production",
+    "change-me-jwt-secret-at-least-32-bytes",
+    "change-me-32-byte-aes-key-here!!",
+}
 
 
 class Settings(BaseSettings):
@@ -16,6 +22,7 @@ class Settings(BaseSettings):
 
     # App
     app_name: str = "KB Mail"
+    kbmail_env: Literal["development", "production"] = "development"
     debug: bool = False
     secret_key: str = "change-me-in-production"
     kbmail_backend_host: str = "127.0.0.1"
@@ -70,16 +77,29 @@ class Settings(BaseSettings):
             return [item.strip() for item in stripped.split(",") if item.strip()]
         return value
 
+    @property
+    def is_production(self) -> bool:
+        return self.kbmail_env == "production"
+
+    @model_validator(mode="after")
+    def validate_production_contract(self):
+        """Fail closed when a production data environment enables dev-only behavior."""
+        if not self.is_production:
+            return self
+
+        invalid: list[str] = []
+        if self.debug:
+            invalid.append("DEBUG must be false")
+        if self.auto_migrate_on_startup:
+            invalid.append("AUTO_MIGRATE_ON_STARTUP must be false")
+        if self.allow_legacy_db_bootstrap:
+            invalid.append("ALLOW_LEGACY_DB_BOOTSTRAP must be false")
+        for key in ("secret_key", "jwt_secret", "aes_key"):
+            if getattr(self, key) in _INSECURE_DEFAULTS:
+                invalid.append(f"{key.upper()} must not use a placeholder")
+        if invalid:
+            raise ValueError("KBMAIL_ENV=production requires: " + "; ".join(invalid))
+        return self
+
 
 settings = Settings()
-
-_INSECURE_DEFAULTS = {
-    "change-me-in-production",
-    "change-me-jwt-secret-at-least-32-bytes",
-    "change-me-32-byte-aes-key-here!!",
-}
-
-if not settings.debug:
-    for key in ("secret_key", "jwt_secret", "aes_key"):
-        if getattr(settings, key) in _INSECURE_DEFAULTS:
-            raise RuntimeError(f"生产环境必须配置 {key.upper()}，不能使用默认值")

@@ -745,6 +745,24 @@ async def test_schema_guard_noop_and_fail_fast(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_schema_guard_keeps_debug_as_the_auto_migration_switch(monkeypatch):
+    import app.schema_guard as schema_guard
+
+    monkeypatch.setattr(schema_guard, "_inspect_schema_state", lambda: asyncio.sleep(0, result=(set(), "20260531_01")))
+    monkeypatch.setattr(schema_guard, "_alembic_config", lambda: object())
+    monkeypatch.setattr(
+        schema_guard.ScriptDirectory,
+        "from_config",
+        lambda config: SimpleNamespace(get_current_head=lambda: "20260601_02"),
+    )
+    monkeypatch.setattr(schema_guard.settings, "debug", False)
+    monkeypatch.setattr(schema_guard.settings, "auto_migrate_on_startup", True)
+
+    with pytest.raises(RuntimeError, match="alembic upgrade head"):
+        await ensure_database_schema()
+
+
+@pytest.mark.asyncio
 async def test_schema_guard_raises_when_legacy_bootstrap_disallowed(monkeypatch):
     import app.schema_guard as schema_guard
 

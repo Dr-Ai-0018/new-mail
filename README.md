@@ -93,7 +93,8 @@ pnpm build-only
 
 The integration runner uses already-running local PostgreSQL and Memurai
 services. It creates/uses only `kbmail_test` and
-Redis DB 15; it refuses non-local hosts unless explicitly overridden:
+Redis DB 15; it refuses production targets before any remote-host override
+is evaluated:
 
 ```powershell
 Set-Location '.\backend'
@@ -106,6 +107,7 @@ temporary accounts on the configured mail domain. The runner removes them in
 
 ```powershell
 Set-Location '.\backend'
+$env:RUN_STALWART_INTEGRATION = '1'
 uv run python -m scripts.run_stalwart_integration
 ```
 

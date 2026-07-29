@@ -8,10 +8,17 @@ import subprocess
 import sys
 
 from app.config import settings
+from app.services.environment_guard import require_development
 from scripts.run_integration import ensure_test_database, integration_urls
 
 
 def main() -> int:
+    require_development("the live Stalwart integration runner")
+    if os.getenv("RUN_STALWART_INTEGRATION") != "1":
+        raise RuntimeError(
+            "Refusing to touch Stalwart without RUN_STALWART_INTEGRATION=1. "
+            "This runner creates and cleans up random temporary accounts."
+        )
     if not settings.stalwart_admin_user or not settings.stalwart_admin_pass:
         raise RuntimeError("Stalwart administrator credentials are not configured")
 

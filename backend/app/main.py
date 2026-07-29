@@ -25,6 +25,7 @@ from app.routers import (
 )
 from app.schema_guard import ensure_database_schema
 from app.services.delayed_send import delayed_send_worker
+from app.version import app_version
 
 
 @asynccontextmanager
@@ -48,7 +49,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.1.0",
+    version=app_version,
     lifespan=lifespan,
 )
 

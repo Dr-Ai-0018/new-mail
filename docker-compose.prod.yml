@@ -13,6 +13,7 @@ services:
     build:
       context: ./backend
     environment:
+      KBMAIL_ENV: "production"
       DEBUG: "false"
       AUTO_MIGRATE_ON_STARTUP: "false"
       ALLOW_LEGACY_DB_BOOTSTRAP: "false"

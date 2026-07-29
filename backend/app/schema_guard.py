@@ -76,7 +76,7 @@ async def ensure_database_schema() -> None:
         return
 
     if current_revision is None and "users" in tables:
-        if not settings.allow_legacy_db_bootstrap or not settings.debug:
+        if not settings.allow_legacy_db_bootstrap or not settings.debug or settings.is_production:
             raise RuntimeError(
                 "检测到 legacy 数据库但未记录 Alembic 版本。"
                 "请先执行 `alembic stamp 20260531_01 && alembic upgrade head`。"
@@ -88,7 +88,7 @@ async def ensure_database_schema() -> None:
         current_revision = BASELINE_REVISION
 
     if current_revision != head_revision:
-        if settings.auto_migrate_on_startup and settings.debug:
+        if settings.auto_migrate_on_startup and settings.debug and not settings.is_production:
             logger.info("Upgrading database schema from %s to %s", current_revision, head_revision)
             await _run_alembic(lambda: command.upgrade(config, "head"))
             return
