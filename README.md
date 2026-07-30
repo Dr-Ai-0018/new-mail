@@ -114,12 +114,16 @@ uv run python -m scripts.run_stalwart_integration
 ## Production containers
 
 `docker-compose.prod.yml` builds the frontend nginx image and backend image,
-keeps PostgreSQL/Redis internal, waits for dependency health, and runs Alembic
-before starting Uvicorn. Supply production values through an ignored env file:
+keeps PostgreSQL/Redis private, exposes frontend/backend only on host loopback,
+and requires an explicit one-shot migration before Uvicorn can start. Supply
+production values through an ignored env file. The production workflow and
+Nginx templates are in [`deploy/README.md`](deploy/README.md):
 
 ```powershell
 docker compose --env-file .env.production -f docker-compose.prod.yml config
-docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d postgres redis
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile ops run --rm --build migrate
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build backend frontend
 ```
 
 Production startup rejects placeholder application secrets. Keep credentials,

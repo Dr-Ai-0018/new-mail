@@ -14,4 +14,7 @@ COPY . .
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "uv run --no-dev alembic upgrade head && uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# Schema changes are a deliberate operator action in production.  The Compose
+# `migrate` service runs Alembic once before this long-lived application service
+# is started; the application fails closed if the schema is behind.
+CMD ["uv", "run", "--no-dev", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
