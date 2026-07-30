@@ -53,7 +53,7 @@ async def register(
     _: None = rate_limit("auth-register", 3, 60, fail_closed=True),
 ):
     system_config = await get_system_config_map(db)
-    if not bool(system_config.get("registration_enabled", True)):
+    if not bool(system_config.get("registration_enabled", not settings.is_production)):
         raise HTTPException(status_code=403, detail="注册已关闭")
 
     # 检查用户名是否已存在

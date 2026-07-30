@@ -15,7 +15,7 @@ from app.middleware.rate_limit import rate_limit
 from app.models.audit_log import AuditLog
 from app.models.developer import ApiToken, DeveloperProfile, ManagedMailbox
 from app.models.system_config import SystemConfig
-from app.models.user import User
+from app.models.user import CREDENTIAL_SOURCE_EXTERNAL_BIND, User
 from app.schemas.admin import (
     AdminPasswordResetResponse,
     AdminUserDetailResponse,
@@ -34,8 +34,8 @@ from app.security.token_store import revoke_refresh_tokens
 from app.services.audit import safe_log_audit
 from app.services.stalwart_admin import stalwart_admin
 from app.services.system_config import (
-    DEFAULT_SYSTEM_CONFIG,
     clear_system_config_cache,
+    get_default_system_config,
     get_system_config_rows,
     set_rate_limit_multiplier_cache,
 )
@@ -98,7 +98,7 @@ def _temporary_password() -> str:
 async def _build_config_response(db: AsyncSession) -> SystemConfigResponse:
     rows = await get_system_config_rows(db)
     payload: dict[str, SystemConfigEntry] = {}
-    for key, default_value in DEFAULT_SYSTEM_CONFIG.items():
+    for key, default_value in get_default_system_config().items():
         row = rows.get(key)
         payload[key] = SystemConfigEntry(
             key=key,
@@ -210,14 +210,14 @@ async def update_user(
 
     await db.commit()
     await db.refresh(user)
-    try:
-        if "display_name" in updates:
+    if "display_name" in updates and user.credential_source != CREDENTIAL_SOURCE_EXTERNAL_BIND:
+        try:
             await stalwart_admin.update_display_name(user.stalwart_username, updates["display_name"])
-    except Exception:
-        user.display_name = old_display_name
-        await db.commit()
-        await db.refresh(user)
-        raise
+        except Exception:
+            user.display_name = old_display_name
+            await db.commit()
+            await db.refresh(user)
+            raise
     await safe_log_audit(
         db,
         action="admin.user_update",
@@ -282,24 +282,29 @@ async def reset_user_password(
     previous_hash = user.hashed_password
     previous_encrypted_password = user.encrypted_app_password
     previous_token_version = user.token_version
-    previous_app_password = decrypt(previous_encrypted_password)
+    is_external_bind = user.credential_source == CREDENTIAL_SOURCE_EXTERNAL_BIND
     temp_password = _temporary_password()
-    new_app_password = secrets.token_urlsafe(32)
+    new_app_password = None if is_external_bind else secrets.token_urlsafe(32)
     user.hashed_password = hash_password(temp_password)
-    user.encrypted_app_password = encrypt(new_app_password)
+    if new_app_password is not None:
+        user.encrypted_app_password = encrypt(new_app_password)
     user.token_version += 1
     await db.commit()
     await db.refresh(user)
-    try:
-        await stalwart_admin.set_app_password(user.stalwart_username, new_app_password)
-    except Exception:
-        user.hashed_password = previous_hash
-        user.encrypted_app_password = previous_encrypted_password
-        user.token_version = previous_token_version
-        await db.commit()
-        await db.refresh(user)
-        await stalwart_admin.set_app_password(user.stalwart_username, previous_app_password)
-        raise
+    if new_app_password is not None:
+        try:
+            await stalwart_admin.set_app_password(user.stalwart_username, new_app_password)
+        except Exception:
+            user.hashed_password = previous_hash
+            user.encrypted_app_password = previous_encrypted_password
+            user.token_version = previous_token_version
+            await db.commit()
+            await db.refresh(user)
+            await stalwart_admin.set_app_password(
+                user.stalwart_username,
+                decrypt(previous_encrypted_password),
+            )
+            raise
     invalidate_cached_password(user.id)
     await revoke_refresh_tokens(user.id, fail_closed=False)
     await safe_log_audit(

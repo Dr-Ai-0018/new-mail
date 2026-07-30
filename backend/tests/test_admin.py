@@ -17,6 +17,19 @@ async def test_admin_routes_forbid_non_admin(authed_client, user):
 
 
 @pytest.mark.asyncio
+async def test_admin_config_reports_closed_registration_for_empty_production_config(
+    admin_authed_client,
+    monkeypatch,
+):
+    monkeypatch.setattr(system_config_service.settings, "kbmail_env", "production")
+
+    response = await admin_authed_client.get("/api/v1/admin/config")
+
+    assert response.status_code == 200
+    assert response.json()["config"]["registration_enabled"]["value"] is False
+
+
+@pytest.mark.asyncio
 async def test_admin_user_list_detail_and_search(admin_authed_client, user, admin_user):
     listed = await admin_authed_client.get("/api/v1/admin/users", params={"limit": 10, "offset": 0})
     assert listed.status_code == 200

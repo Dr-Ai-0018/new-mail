@@ -13,6 +13,8 @@ from app.models.user import User
 from app.routers import auth as auth_router
 from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest
 from app.security.jwt import create_refresh_token
+from app.services import system_config as system_config_service
+from app.services.system_config import get_system_config_map
 
 
 @pytest.mark.asyncio
@@ -31,6 +33,60 @@ async def test_registration_rejects_reserved_mailbox_localpart(client, monkeypat
     )
     assert response.status_code == 422
     assert called is False
+
+
+@pytest.mark.asyncio
+async def test_empty_production_config_rejects_registration_before_stalwart_create(
+    client,
+    session_factory,
+    monkeypatch,
+):
+    calls: list[str] = []
+
+    async def fake_create_account(username: str, display_name: str) -> str:
+        calls.append(username)
+        return "generated-app-password"
+
+    monkeypatch.setattr(system_config_service.settings, "kbmail_env", "production")
+    monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fake_create_account)
+
+    async with session_factory() as session:
+        assert (await get_system_config_map(session))["registration_enabled"] is False
+
+    response = await client.post("/api/v1/auth/register", json={
+        "username": "productionclosed",
+        "password": "StrongPass1",
+        "display_name": "Production Closed",
+    })
+    assert response.status_code == 403
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_production_registration_requires_an_explicit_admin_override(
+    client,
+    session_factory,
+    monkeypatch,
+):
+    calls: list[str] = []
+
+    async def fake_create_account(username: str, display_name: str) -> str:
+        calls.append(username)
+        return "generated-app-password"
+
+    monkeypatch.setattr(system_config_service.settings, "kbmail_env", "production")
+    monkeypatch.setattr(auth_router.stalwart_admin, "create_account", fake_create_account)
+    async with session_factory() as session:
+        session.add(SystemConfig(key="registration_enabled", value=True, updated_by=None))
+        await session.commit()
+
+    response = await client.post("/api/v1/auth/register", json={
+        "username": "productionopen",
+        "password": "StrongPass1",
+        "display_name": "Production Open",
+    })
+    assert response.status_code == 201
+    assert calls == ["productionopen"]
 
 
 def make_request(path: str = "/api/v1/auth") -> Request:

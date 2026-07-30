@@ -8,6 +8,9 @@ from sqlalchemy.ext.mutable import MutableDict
 
 from app.database import Base
 
+CREDENTIAL_SOURCE_MANAGED = "managed"
+CREDENTIAL_SOURCE_EXTERNAL_BIND = "external_bind"
+
 
 class User(Base):
     __tablename__ = "users"
@@ -21,6 +24,12 @@ class User(Base):
     # Stalwart 对接
     stalwart_username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     encrypted_app_password: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    credential_source: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=CREDENTIAL_SOURCE_MANAGED,
+        server_default=CREDENTIAL_SOURCE_MANAGED,
+    )
 
     # 状态
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

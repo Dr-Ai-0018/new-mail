@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import database
+from app.config import settings
 from app.models.system_config import SystemConfig
 from app.redis import get_redis
 
@@ -17,8 +18,7 @@ RATE_LIMIT_MULTIPLIER_CACHE_TTL = 30
 RATE_LIMIT_MULTIPLIER_REDIS_KEY = "system_config:rate_limit_multiplier"
 _rate_limit_multiplier_cache: tuple[float, float] | None = None
 
-DEFAULT_SYSTEM_CONFIG: dict[str, bool | float | int] = {
-    "registration_enabled": True,
+SYSTEM_CONFIG_DEFAULTS: dict[str, bool | float | int] = {
     "rate_limit_multiplier": 1.0,
     "developer_application_cooldown_days": 7,
     "dev_api_rate_limit_per_minute": 120,
@@ -26,10 +26,19 @@ DEFAULT_SYSTEM_CONFIG: dict[str, bool | float | int] = {
 }
 
 
+def get_default_system_config() -> dict[str, bool | float | int]:
+    """Return environment-aware defaults when the database has no override."""
+    defaults = dict(SYSTEM_CONFIG_DEFAULTS)
+    # An empty production database must never create a Stalwart Principal
+    # before the bound administrator explicitly opens public registration.
+    defaults["registration_enabled"] = not settings.is_production
+    return defaults
+
+
 async def get_system_config_map(db: AsyncSession) -> dict[str, bool | float | int]:
     result = await db.execute(select(SystemConfig))
     rows = result.scalars().all()
-    merged = dict(DEFAULT_SYSTEM_CONFIG)
+    merged = get_default_system_config()
     for row in rows:
         merged[row.key] = row.value
     return merged

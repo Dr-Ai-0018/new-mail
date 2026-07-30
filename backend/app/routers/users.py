@@ -13,7 +13,7 @@ from app.database import get_db
 from app.deps import get_current_user, invalidate_cached_password
 from app.middleware.rate_limit import rate_limit
 from app.models.developer import ApiToken, DeveloperProfile, ManagedMailbox
-from app.models.user import User
+from app.models.user import CREDENTIAL_SOURCE_EXTERNAL_BIND, User
 from app.models.user_session import UserSession
 from app.schemas.user import (
     ChangePasswordRequest,
@@ -161,13 +161,14 @@ async def update_profile(
     user.display_name = req.display_name
     await db.commit()
     await db.refresh(user)
-    try:
-        await stalwart_admin.update_display_name(user.stalwart_username, req.display_name)
-    except Exception:
-        user.display_name = old_display_name
-        await db.commit()
-        await db.refresh(user)
-        raise
+    if user.credential_source != CREDENTIAL_SOURCE_EXTERNAL_BIND:
+        try:
+            await stalwart_admin.update_display_name(user.stalwart_username, req.display_name)
+        except Exception:
+            user.display_name = old_display_name
+            await db.commit()
+            await db.refresh(user)
+            raise
     return {"user": user}
 
 
@@ -187,21 +188,24 @@ async def change_password(
     previous_hash = user.hashed_password
     previous_encrypted_password = user.encrypted_app_password
     previous_token_version = user.token_version
-    new_app_password = secrets.token_urlsafe(32)
+    is_external_bind = user.credential_source == CREDENTIAL_SOURCE_EXTERNAL_BIND
+    new_app_password = None if is_external_bind else secrets.token_urlsafe(32)
     user.hashed_password = hash_password(req.new_password)
-    user.encrypted_app_password = encrypt(new_app_password)
+    if new_app_password is not None:
+        user.encrypted_app_password = encrypt(new_app_password)
     user.token_version += 1
     await db.commit()
     await db.refresh(user)
-    try:
-        await stalwart_admin.set_app_password(user.stalwart_username, new_app_password)
-    except Exception:
-        user.hashed_password = previous_hash
-        user.encrypted_app_password = previous_encrypted_password
-        user.token_version = previous_token_version
-        await db.commit()
-        await db.refresh(user)
-        raise
+    if new_app_password is not None:
+        try:
+            await stalwart_admin.set_app_password(user.stalwart_username, new_app_password)
+        except Exception:
+            user.hashed_password = previous_hash
+            user.encrypted_app_password = previous_encrypted_password
+            user.token_version = previous_token_version
+            await db.commit()
+            await db.refresh(user)
+            raise
     invalidate_cached_password(user.id)
     await revoke_refresh_tokens(user.id, fail_closed=False)
     await safe_log_audit(
@@ -267,20 +271,21 @@ async def delete_account(
         mailbox.status = "suspended"
     await db.commit()
     await db.refresh(user)
-    try:
-        await stalwart_admin.delete_account(user.stalwart_username)
-    except Exception:
-        user.is_active = previous_is_active
-        user.token_version = previous_token_version
-        if profile is not None and previous_profile_status is not None:
-            profile.status = previous_profile_status
-        for token, previous_revoked_at in previous_token_revocations:
-            token.revoked_at = previous_revoked_at
-        for mailbox, previous_status in previous_mailbox_statuses:
-            mailbox.status = previous_status
-        await db.commit()
-        await db.refresh(user)
-        raise
+    if user.credential_source != CREDENTIAL_SOURCE_EXTERNAL_BIND:
+        try:
+            await stalwart_admin.delete_account(user.stalwart_username)
+        except Exception:
+            user.is_active = previous_is_active
+            user.token_version = previous_token_version
+            if profile is not None and previous_profile_status is not None:
+                profile.status = previous_profile_status
+            for token, previous_revoked_at in previous_token_revocations:
+                token.revoked_at = previous_revoked_at
+            for mailbox, previous_status in previous_mailbox_statuses:
+                mailbox.status = previous_status
+            await db.commit()
+            await db.refresh(user)
+            raise
     invalidate_cached_password(user.id)
     await revoke_refresh_tokens(user.id, fail_closed=False)
     developer_cleanup = {
