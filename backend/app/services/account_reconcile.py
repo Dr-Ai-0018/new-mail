@@ -1,4 +1,4 @@
-"""Read-only deployment preflight and local-to-Stalwart account inspection."""
+"""Deployment preflight, inspection, and controlled first-admin binding."""
 
 from __future__ import annotations
 
@@ -9,21 +9,25 @@ from urllib.parse import urlsplit
 
 import httpx
 import redis.asyncio as aioredis
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings, settings
-from app.models.user import User
-from app.security.crypto import decrypt
+from app.models.user import CREDENTIAL_SOURCE_EXTERNAL_BIND, User
+from app.security.crypto import decrypt, encrypt
+from app.security.password import hash_password
+from app.services.admin_bootstrap import ADMIN_BOOTSTRAP_LOCK_ID
 from app.services.jmap_client import JMAPClient
 from app.services.stalwart_admin import StalwartAdminClient, stalwart_admin
+from app.services.system_config import get_system_config_map
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MappingState = Literal["linked", "upstream_only", "local_only", "absent", "conflict"]
 JmapStatus = Literal["verified", "failed", "not_checked"]
 ServiceState = Literal["available", "unavailable", "not_applicable", "not_checked"]
+AdminState = Literal["ready", "existing", "rejected"]
 
 
 async def probe_redis(redis_url: str) -> None:
@@ -58,6 +62,8 @@ class ReconcileResult:
     service_status: dict[str, ServiceState] = field(default_factory=dict)
     mapping_state: MappingState | None = None
     jmap_status: JmapStatus = "not_checked"
+    admin_state: AdminState | None = None
+    credential_source: str | None = None
     errors: list[dict[str, str]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -68,12 +74,14 @@ class ReconcileResult:
             "service_status": self.service_status,
             "mapping_state": self.mapping_state,
             "jmap_status": self.jmap_status,
+            "admin_state": self.admin_state,
+            "credential_source": self.credential_source,
             "errors": self.errors,
         }
 
 
 class AccountReconcileService:
-    """All methods are read-only and keep dependencies injectable for proof tests."""
+    """Keep read-only probes and the explicitly local-only bind operation injectable."""
 
     def __init__(
         self,
@@ -206,8 +214,135 @@ class AccountReconcileService:
             self._add_error(result, "jmap", "read_only_verification_failed")
         return result
 
+    async def bind_admin(
+        self,
+        username: str,
+        local_password: str,
+        jmap_password: str,
+        stalwart_username: str | None = None,
+    ) -> ReconcileResult:
+        """Bind an existing Principal as the only local admin without upstream writes."""
+        result = await self.preflight()
+        target = stalwart_username or username
+        result.targets["account"] = {"username": username, "stalwart_username": target}
+        result.credential_source = CREDENTIAL_SOURCE_EXTERNAL_BIND
+
+        if not self.config.is_production:
+            result.admin_state = "rejected"
+            self._add_error(result, "config", "production_required")
+            return result
+        if not local_password or not jmap_password:
+            result.admin_state = "rejected"
+            self._add_error(result, "input", "local_and_jmap_credentials_required")
+            return result
+        if jmap_password == self.config.stalwart_admin_pass and jmap_password:
+            result.admin_state = "rejected"
+            self._add_error(result, "input", "jmap_credential_matches_management_credential")
+            return result
+        if any(
+            result.service_status.get(component) != "available"
+            for component in ("database", "redis", "stalwart_management")
+        ):
+            result.admin_state = "rejected"
+            return result
+
+        try:
+            upstream_account = await self.admin_client.get_account(target)
+        except Exception:
+            result.service_status["stalwart_management"] = "unavailable"
+            result.admin_state = "rejected"
+            self._add_error(result, "stalwart_management", "unavailable")
+            return result
+        if upstream_account is None:
+            result.mapping_state = "absent"
+            result.admin_state = "rejected"
+            self._add_error(result, "mapping", "upstream_principal_missing")
+            return result
+
+        try:
+            await self.jmap_checker(target, jmap_password, self.config)
+            result.jmap_status = "verified"
+        except Exception:
+            result.jmap_status = "failed"
+            result.admin_state = "rejected"
+            self._add_error(result, "jmap", "read_only_verification_failed")
+            return result
+
+        async with self.session_factory() as session:
+            bind = session.get_bind()
+            if bind.dialect.name == "postgresql":
+                await session.execute(
+                    text("SELECT pg_advisory_xact_lock(:lock_id)"),
+                    {"lock_id": ADMIN_BOOTSTRAP_LOCK_ID},
+                )
+
+            system_config = await get_system_config_map(session, config=self.config)
+            if bool(system_config["registration_enabled"]):
+                result.admin_state = "rejected"
+                self._add_error(result, "config", "registration_must_be_closed")
+                return result
+
+            local_user = (
+                await session.execute(select(User).where(User.username == username).with_for_update())
+            ).scalar_one_or_none()
+            admin_count = (
+                await session.execute(select(func.count()).select_from(User).where(User.is_admin.is_(True)))
+            ).scalar_one()
+
+            if local_user is not None and local_user.stalwart_username != target:
+                result.mapping_state = "conflict"
+                result.admin_state = "rejected"
+                self._add_error(result, "mapping", "explicit_stalwart_username_conflicts_with_local_mapping")
+                return result
+            if local_user is not None and not local_user.is_active:
+                result.mapping_state = "conflict"
+                result.admin_state = "rejected"
+                self._add_error(result, "mapping", "local_user_is_disabled")
+                return result
+            if local_user is not None and local_user.is_admin:
+                if local_user.credential_source == CREDENTIAL_SOURCE_EXTERNAL_BIND:
+                    result.mapping_state = "linked"
+                    result.admin_state = "existing"
+                    return result
+                result.mapping_state = "conflict"
+                result.admin_state = "rejected"
+                self._add_error(result, "mapping", "existing_admin_is_not_external_bind")
+                return result
+            if admin_count:
+                result.mapping_state = "conflict"
+                result.admin_state = "rejected"
+                self._add_error(result, "admin", "administrator_already_exists")
+                return result
+
+            if local_user is None:
+                local_user = User(
+                    username=username,
+                    email=f"{username}@{self.config.mail_domain}",
+                    display_name=username,
+                    hashed_password=hash_password(local_password),
+                    stalwart_username=target,
+                    encrypted_app_password=encrypt(jmap_password),
+                    credential_source=CREDENTIAL_SOURCE_EXTERNAL_BIND,
+                    is_admin=True,
+                    settings={},
+                )
+                session.add(local_user)
+                result.mapping_state = "linked"
+            else:
+                local_user.hashed_password = hash_password(local_password)
+                local_user.encrypted_app_password = encrypt(jmap_password)
+                local_user.credential_source = CREDENTIAL_SOURCE_EXTERNAL_BIND
+                local_user.is_admin = True
+                result.mapping_state = "linked"
+
+            await session.commit()
+            result.admin_state = "ready"
+        return result
+
 
 def exit_code_for(result: ReconcileResult) -> int:
+    if any(error["component"] == "input" for error in result.errors):
+        return 2
     if any(result.service_status.get(name) == "unavailable" for name in ("database", "redis")):
         return 3
     if result.service_status.get("stalwart_management") == "unavailable":
@@ -216,4 +351,8 @@ def exit_code_for(result: ReconcileResult) -> int:
         return 5
     if result.jmap_status == "failed":
         return 6
+    if any(error["component"] == "config" for error in result.errors):
+        return 7
+    if result.admin_state == "rejected":
+        return 5
     return 0

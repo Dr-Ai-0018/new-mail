@@ -13,12 +13,23 @@ class StubService:
     def __init__(self, result: ReconcileResult):
         self.result = result
         self.inspected: tuple[str, str | None] | None = None
+        self.bound: tuple[str, str, str, str | None] | None = None
 
     async def preflight(self) -> ReconcileResult:
         return self.result
 
     async def inspect(self, username: str, stalwart_username: str | None) -> ReconcileResult:
         self.inspected = (username, stalwart_username)
+        return self.result
+
+    async def bind_admin(
+        self,
+        username: str,
+        local_password: str,
+        jmap_password: str,
+        stalwart_username: str | None,
+    ) -> ReconcileResult:
+        self.bound = (username, local_password, jmap_password, stalwart_username)
         return self.result
 
 
@@ -40,7 +51,10 @@ def test_preflight_json_uses_stable_schema_and_redacts_secrets(capsys):
     assert account_reconcile.main(["preflight", "--json"], service=service) == 0
 
     payload = json.loads(capsys.readouterr().out)
+    assert payload["schema_version"] == 2
     assert list(payload) == [
+        "admin_state",
+        "credential_source",
         "environment",
         "errors",
         "jmap_status",
@@ -91,3 +105,23 @@ def test_cli_rejects_password_arguments():
         account_reconcile.main(["inspect", "--username", "operator", "--password", "secret"])
 
     assert exc.value.code == 2
+
+
+def test_bind_admin_reads_secrets_interactively_without_printing_them(capsys):
+    result = _result()
+    result.mapping_state = "linked"
+    result.jmap_status = "verified"
+    result.admin_state = "ready"
+    result.credential_source = "external_bind"
+    service = StubService(result)
+
+    assert account_reconcile.main(
+        ["bind-admin", "--username", "operator", "--stalwart-username", "principal", "--json"],
+        service=service,
+        credential_reader=lambda: ("local-secret", "jmap-secret"),
+    ) == 0
+
+    assert service.bound == ("operator", "local-secret", "jmap-secret", "principal")
+    output = capsys.readouterr().out
+    assert "local-secret" not in output
+    assert "jmap-secret" not in output

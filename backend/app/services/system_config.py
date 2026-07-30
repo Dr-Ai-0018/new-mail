@@ -26,19 +26,23 @@ SYSTEM_CONFIG_DEFAULTS: dict[str, bool | float | int] = {
 }
 
 
-def get_default_system_config() -> dict[str, bool | float | int]:
+def get_default_system_config(*, config: Settings | None = None) -> dict[str, bool | float | int]:
     """Return environment-aware defaults when the database has no override."""
     defaults = dict(SYSTEM_CONFIG_DEFAULTS)
     # An empty production database must never create a Stalwart Principal
     # before the bound administrator explicitly opens public registration.
-    defaults["registration_enabled"] = not settings.is_production
+    defaults["registration_enabled"] = not (config or settings).is_production
     return defaults
 
 
-async def get_system_config_map(db: AsyncSession) -> dict[str, bool | float | int]:
+async def get_system_config_map(
+    db: AsyncSession,
+    *,
+    config: Settings | None = None,
+) -> dict[str, bool | float | int]:
     result = await db.execute(select(SystemConfig))
     rows = result.scalars().all()
-    merged = get_default_system_config()
+    merged = get_default_system_config(config=config)
     for row in rows:
         merged[row.key] = row.value
     return merged
