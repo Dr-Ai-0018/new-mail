@@ -1,22 +1,21 @@
 # KB Mail production deployment package
 
-This package targets the inspected single Debian host. It preserves the
-existing Stalwart Compose project at `/opt/stalwart`, its data, its mail ports,
-and its loopback-only management API. It creates a separate KB Mail project at
-`/opt/kbmail`.
+This package targets a single Debian host. It preserves the separately managed
+Stalwart Compose project, its data, its mail ports, and its management API. It
+creates a separate KB Mail project at `/opt/kbmail`.
 
 ## Network contract
 
 | Component | Reachability |
 | --- | --- |
-| Host Nginx | The only public HTTPS listener for `mail.example.com` |
+| Host Nginx | The only public HTTPS listener for `${PUBLIC_APP_HOST}` |
 | KB Mail frontend | `127.0.0.1:18080` only |
 | KB Mail backend | `127.0.0.1:8000` only |
 | PostgreSQL / Redis | `kbmail-internal` Docker network only; no host ports |
 | Stalwart management API | Existing `stalwart_stalwart-net` Docker network only, as `http://stalwart:8080` |
 
-`mailad.example.com` is the existing Stalwart JMAP/management proxy and is
-out of scope for this deployment.
+The existing Stalwart JMAP/management endpoint is out of scope for this
+deployment.
 
 ## First deployment sequence
 
@@ -26,15 +25,28 @@ the checked-out revision has been reviewed.
 
 ```bash
 cd /opt/kbmail
+export PUBLIC_APP_HOST='mail.example.com' # Replace with the public KB Mail hostname.
+case "$PUBLIC_APP_HOST" in
+  ''|*[!A-Za-z0-9.-]*) echo 'PUBLIC_APP_HOST must be a DNS hostname' >&2; exit 2 ;;
+esac
+bootstrap_config="$(mktemp)"
+site_config="$(mktemp)"
+trap 'rm -f "$bootstrap_config" "$site_config"' EXIT
+
+# Replace only the deployment placeholder. Nginx variables such as $host and
+# $request_uri remain unchanged.
+sed "s|\${PUBLIC_APP_HOST}|${PUBLIC_APP_HOST}|g" deploy/nginx/kbmail-bootstrap.conf.template > "$bootstrap_config"
+sed "s|\${PUBLIC_APP_HOST}|${PUBLIC_APP_HOST}|g" deploy/nginx/kbmail.conf.template > "$site_config"
+
 sudo install -d -m 0755 /var/www/kbmail-acme
-sudo install -m 0644 deploy/nginx/mail.example.com.bootstrap.conf /etc/nginx/sites-available/mail.example.com
-sudo ln -s /etc/nginx/sites-available/mail.example.com /etc/nginx/sites-enabled/mail.example.com
+sudo install -m 0644 "$bootstrap_config" "/etc/nginx/sites-available/${PUBLIC_APP_HOST}"
+sudo ln -s "/etc/nginx/sites-available/${PUBLIC_APP_HOST}" "/etc/nginx/sites-enabled/${PUBLIC_APP_HOST}"
 sudo nginx -t && sudo systemctl reload nginx
 
 # Verify public DNS reaches this server before continuing. Webroot mode avoids
 # modifying unrelated Nginx sites.
-sudo certbot certonly --webroot -w /var/www/kbmail-acme -d mail.example.com
-sudo install -m 0644 deploy/nginx/mail.example.com.conf /etc/nginx/sites-available/mail.example.com
+sudo certbot certonly --webroot -w /var/www/kbmail-acme -d "$PUBLIC_APP_HOST"
+sudo install -m 0644 "$site_config" "/etc/nginx/sites-available/${PUBLIC_APP_HOST}"
 sudo nginx -t && sudo systemctl reload nginx
 
 docker compose --env-file .env.production -f docker-compose.prod.yml config --quiet
@@ -61,8 +73,16 @@ KB Mail login password separate.
 
 ## Rollback boundary
 
-If application startup or smoke validation fails, stop only the KB Mail
-frontend/backend containers and keep PostgreSQL, Redis, `.env.production`, and
-the AES key intact for diagnosis. Do not use `docker compose down -v`, do not
-remove named volumes, and do not modify the `/opt/stalwart` project as part of
-a KB Mail rollback.
+During internal beta, KB Mail's PostgreSQL and Redis data are disposable. A
+full reset is allowed only from the KB Mail project and only with the explicit
+project files:
+
+```bash
+cd /opt/kbmail
+docker compose --env-file .env.production -f docker-compose.prod.yml down -v
+```
+
+This command may remove only KB Mail's `postgres_data` and `redis_data` volumes.
+It must never be run from the Stalwart project or against its Compose file. The
+Stalwart project, mail data, Principals, `.env.production`, and the offline
+`AES_KEY` backup are always outside the reset boundary.

@@ -1,10 +1,10 @@
-# Temporary HTTP-only virtual host. Install this first, then use Certbot's
-# webroot mode. It deliberately does not proxy application traffic before TLS
-# is valid.
+# Temporary HTTP-only virtual host. Render PUBLIC_APP_HOST before installation,
+# then use Certbot's webroot mode. It deliberately does not proxy application
+# traffic before TLS is valid.
 server {
     listen 80;
     listen [::]:80;
-    server_name mail.example.com;
+    server_name ${PUBLIC_APP_HOST};
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/kbmail-acme;
