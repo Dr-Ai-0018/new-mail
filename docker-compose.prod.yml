@@ -106,11 +106,12 @@ volumes:
   redis_data:
 
 networks:
-  # PostgreSQL and Redis never receive host ports. The backend has a second,
-  # explicit network attachment for Stalwart instead of using the host loopback.
+  # This must remain a standard bridge so Docker installs the frontend/backend
+  # loopback port publishes. PostgreSQL and Redis stay host-private because
+  # neither service declares ports. The backend has a second, explicit network
+  # attachment for Stalwart instead of using the host loopback.
   kbmail:
     name: "${KBMAIL_DOCKER_NETWORK:-kbmail-internal}"
-    internal: true
   stalwart:
     name: "${STALWART_DOCKER_NETWORK:-stalwart_stalwart-net}"
     external: true

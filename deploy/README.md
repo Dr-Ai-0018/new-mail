@@ -11,11 +11,16 @@ creates a separate KB Mail project at `/opt/kbmail`.
 | Host Nginx | The only public HTTPS listener for `${PUBLIC_APP_HOST}` |
 | KB Mail frontend | `127.0.0.1:18080` only |
 | KB Mail backend | `127.0.0.1:8000` only |
-| PostgreSQL / Redis | `kbmail-internal` Docker network only; no host ports |
+| PostgreSQL / Redis | Standard `kbmail-internal` bridge only; no host ports |
 | Stalwart management API | Existing `stalwart_stalwart-net` Docker network only, as `http://stalwart:8080` |
 
 The existing Stalwart JMAP/management endpoint is out of scope for this
 deployment.
+
+`kbmail-internal` is a name retained for deployment compatibility, not a Docker
+`internal: true` network. It must remain a standard bridge so Docker installs
+the frontend/backend loopback port publishes. PostgreSQL and Redis remain
+host-private because neither service declares `ports`.
 
 ## First deployment sequence
 
