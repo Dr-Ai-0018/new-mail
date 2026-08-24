@@ -1,10 +1,10 @@
 """应用配置 — 从环境变量加载"""
 
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _INSECURE_DEFAULTS = {
     "change-me-in-production",
@@ -60,7 +60,13 @@ class Settings(BaseSettings):
     admin_username: str = ""  # 已弃用；公网注册/登录不再按用户名自动提权
 
     # CORS
-    cors_origins: list[str] = ["http://127.0.0.1:5200", "http://localhost:5200"]
+    # NoDecode 关掉 pydantic-settings 对复合类型的「进验证器之前先 json.loads 一遍」。
+    # 不加这个注解，下面 mode="before" 的验证器对环境变量来源的值永远走不到，
+    # 裸字符串与逗号分隔写法会在 EnvSettingsSource 里直接抛 SettingsError。
+    cors_origins: Annotated[list[str], NoDecode] = [
+        "http://127.0.0.1:5200",
+        "http://localhost:5200",
+    ]
 
     @field_validator("cors_origins", mode="before")
     @classmethod

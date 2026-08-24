@@ -286,6 +286,27 @@ def test_settings_parse_cors_origins_default():
     assert settings.cors_origins == ["http://127.0.0.1:5200", "http://localhost:5200"]
 
 
+# 下面三个走的是环境变量来源（EnvSettingsSource），跟上面直接传参（InitSettingsSource）
+# 是两条不同的路。pydantic-settings 只在环境变量这条路上对复合类型做提前 json.loads，
+# 所以只有这三个能挡住 cors_origins 的 NoDecode 注解被误删。
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("https://mail.example.com", ["https://mail.example.com"]),
+        (
+            "https://a.example.com,https://b.example.com",
+            ["https://a.example.com", "https://b.example.com"],
+        ),
+        ('["https://mail.example.com"]', ["https://mail.example.com"]),
+    ],
+    ids=["bare", "csv", "json-array"],
+)
+def test_settings_parse_cors_origins_from_env(monkeypatch, raw, expected):
+    monkeypatch.setenv("CORS_ORIGINS", raw)
+    settings = Settings(_env_file=None)
+    assert settings.cors_origins == expected
+
+
 def test_default_development_jwt_placeholder_meets_hs256_minimum_length():
     settings = Settings(_env_file=None, debug=True)
     assert len(settings.jwt_secret.encode()) >= 32
