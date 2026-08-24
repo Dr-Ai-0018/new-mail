@@ -9,9 +9,12 @@ import os
 import asyncio
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
 import redis.asyncio as redis_async
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
@@ -22,6 +25,21 @@ from app.services.redis_rate_limit import increment_fixed_window
 
 
 pytestmark = pytest.mark.integration
+
+
+def expected_migration_head() -> str:
+    """Ask Alembic for the head instead of hard-coding it.
+
+    A literal revision here goes stale the moment anyone adds a migration, and it
+    goes stale in CI only — the integration job is the sole place these run — so
+    the failure surfaces long after the commit that caused it.
+    """
+    backend_root = Path(__file__).resolve().parents[2]
+    config = AlembicConfig(str(backend_root / "alembic.ini"))
+    config.set_main_option("script_location", str(backend_root / "alembic"))
+    head = ScriptDirectory.from_config(config).get_current_head()
+    assert head, "alembic reports no head revision"
+    return head
 
 
 def integration_database_url() -> str:
@@ -49,7 +67,7 @@ async def test_postgres_migrations_are_at_head() -> None:
             tables = await connection.scalar(
                 text("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'")
             )
-        assert revision == "20260717_06"
+        assert revision == expected_migration_head()
         assert int(tables or 0) > 1
     finally:
         await engine.dispose()
