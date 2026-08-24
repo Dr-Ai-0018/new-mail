@@ -107,6 +107,22 @@ def test_cli_rejects_password_arguments():
     assert exc.value.code == 2
 
 
+def test_bind_admin_confirmation_mismatch_reports_the_reason(capsys):
+    """The mismatch path is the one a human actually hits, so it must not crash."""
+    def mismatched():
+        raise ValueError("local_password_confirmation_mismatch")
+
+    with pytest.raises(SystemExit) as exc:
+        account_reconcile.main(
+            ["bind-admin", "--username", "operator"],
+            service=StubService(_result()),
+            credential_reader=mismatched,
+        )
+
+    assert exc.value.code == 2
+    assert "local_password_confirmation_mismatch" in capsys.readouterr().err
+
+
 def test_bind_admin_reads_secrets_interactively_without_printing_them(capsys):
     result = _result()
     result.mapping_state = "linked"

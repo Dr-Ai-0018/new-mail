@@ -83,7 +83,8 @@ def main(
     service: AccountReconcileService | None = None,
     credential_reader=read_bind_credentials,
 ) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     previous_logging_disable = logging.root.manager.disable
     if args.as_json:
         # JSON is a script contract: SQL echo or HTTP diagnostics must not prefix it.
