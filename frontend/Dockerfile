@@ -19,5 +19,8 @@ COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80
 
+# 127.0.0.1, not localhost: nginx listens on IPv4 only (see nginx.conf), while
+# localhost also resolves to ::1. busybox wget tries only the first address
+# getaddrinfo returns, so localhost here can never succeed.
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
-  CMD wget -qO- http://localhost/ >/dev/null || exit 1
+  CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1

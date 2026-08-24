@@ -48,7 +48,10 @@ services:
       # This pre-existing external network exposes Stalwart only to the backend.
       - stalwart
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=2)"]
+      # 127.0.0.1 for the same reason as the frontend healthcheck: uvicorn binds
+      # 0.0.0.0, so nothing answers on ::1. urllib happens to walk the address
+      # list and hide that, but naming the address it can reach is honest.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
       interval: 10s
       timeout: 3s
       retries: 5
