@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -8,13 +7,11 @@ import ToastContainer from '@/components/ToastContainer.vue'
 import ErrorBoundary from '@/components/ErrorBoundary.vue'
 
 const route = useRoute()
-const auth = useAuthStore()
+// The router guard restores the session before the first navigation resolves,
+// so mounting must not kick off a second, unlatched restore of its own.
+useAuthStore()
 // 确保主题在所有页面（含登录/注册）生效
 useUiStore()
-
-onMounted(async () => {
-  await auth.tryRestore()
-})
 </script>
 
 <template>

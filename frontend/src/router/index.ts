@@ -3,15 +3,31 @@ import { api } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 
 let restorePromise: Promise<void> | null = null
+// Latched separately from restorePromise, which only exists while a restore is
+// in flight. Without this the guard re-ran tryRestore on every navigation, so
+// each settings tab — they are sibling routes — cost another GET /auth/me.
+let authRestored = false
 
 async function ensureAuthRestored() {
-  if (!api.isAuthenticated) return
+  if (!api.isAuthenticated) {
+    // Signing out drops the tokens; a later sign-in has to restore again.
+    authRestored = false
+    return
+  }
+  if (authRestored) return
   if (!restorePromise) {
     const auth = useAuthStore()
     if (typeof auth.tryRestore !== 'function') return
-    restorePromise = auth.tryRestore().finally(() => {
-      restorePromise = null
-    })
+    restorePromise = auth
+      .tryRestore()
+      .then(() => {
+        // A failed restore clears the tokens, so isAuthenticated turns this
+        // into an early return above rather than a retry loop.
+        authRestored = true
+      })
+      .finally(() => {
+        restorePromise = null
+      })
   }
   await restorePromise
 }
