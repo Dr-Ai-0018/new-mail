@@ -9,6 +9,7 @@ import pytest
 
 from app import http as http_module
 from app import redis as redis_module
+from app.config import settings
 from app.exceptions import JMAPError, StalwartError
 from app.schema_guard import BASELINE_REVISION, ensure_database_schema
 from app.services import audit as audit_service
@@ -187,6 +188,38 @@ async def test_jmap_client_core_queries_and_thread_flow(fake_redis):
     assert detailed["id"] == "e1"
     thread = await client.get_thread_emails("e1")
     assert [item["id"] for item in thread["emails"]] == ["e1", "e2"]
+
+
+@pytest.mark.asyncio
+async def test_jmap_session_endpoints_stay_on_the_configured_origin():
+    """A session advertises the server's public endpoints; we must not follow them.
+
+    Stalwart hands back its public hostname, so honouring the session verbatim
+    sends every call back out through the public entry point even though
+    STALWART_URL already names a reachable origin.
+    """
+    fake_http = FakeHTTP()
+    client = JMAPClient("user", "pwd", fake_http, session_cache_enabled=False)
+    await client._ensure_session()
+
+    base = settings.stalwart_url.rstrip("/")
+    assert client._api_url == f"{base}/jmap/api"
+    assert client._download_url == f"{base}/download/{{accountId}}/{{blobId}}"
+    assert client._upload_url == f"{base}/upload/{{accountId}}"
+    assert "mail.test" not in (client._api_url or "")
+
+
+@pytest.mark.asyncio
+async def test_jmap_session_endpoints_left_alone_when_already_local():
+    fake_http = FakeHTTP()
+    base = settings.stalwart_url.rstrip("/")
+    fake_http.session_payload = dict(
+        fake_http.session_payload, apiUrl=f"{base}/jmap/api"
+    )
+    client = JMAPClient("user", "pwd", fake_http, session_cache_enabled=False)
+    await client._ensure_session()
+
+    assert client._api_url == f"{base}/jmap/api"
 
 
 @pytest.mark.asyncio

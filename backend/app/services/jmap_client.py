@@ -4,7 +4,7 @@ import base64
 import json
 import logging
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, urlunsplit
 from uuid import uuid4
 
 import httpx
@@ -47,9 +47,28 @@ class JMAPClient:
     def _session_cache_key(self) -> str:
         return f"jmap-session:{self.username}"
 
+    def _rebase(self, url: str | None) -> str | None:
+        """Keep JMAP traffic on the origin STALWART_URL names.
+
+        A JMAP session advertises the server's own public endpoints. Stalwart
+        therefore hands back its public hostname, and following it would send
+        every call from here back out through the public entry and in again,
+        even though the session itself was fetched over the private network.
+        Keep the path the server chose and put it back on our origin.
+        """
+        if not url:
+            return url
+        base = urlsplit(self.base_url)
+        parts = urlsplit(url)
+        if (parts.scheme, parts.netloc) == (base.scheme, base.netloc):
+            return url
+        return urlunsplit(
+            (base.scheme, base.netloc, parts.path, parts.query, parts.fragment)
+        )
+
     def _apply_session(self, session_data: dict[str, Any]) -> None:
         self._session = session_data
-        self._api_url = session_data["apiUrl"]
+        self._api_url = self._rebase(session_data["apiUrl"])
         primary_accounts = session_data.get("primaryAccounts", {})
         self._account_id = (
             primary_accounts.get("urn:ietf:params:jmap:mail")
@@ -59,8 +78,8 @@ class JMAPClient:
             primary_accounts.get("urn:ietf:params:jmap:sieve")
             or self._account_id
         )
-        self._download_url = session_data.get("downloadUrl")
-        self._upload_url = session_data.get("uploadUrl")
+        self._download_url = self._rebase(session_data.get("downloadUrl"))
+        self._upload_url = self._rebase(session_data.get("uploadUrl"))
         logger.info(
             "JMAP session endpoints resolved username=%s api_url=%s upload_url=%s download_url=%s",
             self.username,
